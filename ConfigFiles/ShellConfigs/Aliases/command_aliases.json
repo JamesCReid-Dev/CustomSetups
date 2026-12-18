@@ -1,5 +1,7 @@
 {
+   "c": "clear",
    "gs": "git status",
+   "gc": "git commit -m ",
    "..": "cd ..",
    "...": "cd ../..",
    "....": "cd ../../.."
