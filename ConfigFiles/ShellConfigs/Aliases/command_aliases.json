@@ -2,6 +2,7 @@
    "c": "clear",
    "gs": "git status",
    "gc": "git commit -m ",
+   "gp": "git push origin main",
    "..": "cd ..",
    "...": "cd ../..",
    "....": "cd ../../.."
