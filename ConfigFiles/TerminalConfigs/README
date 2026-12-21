@@ -1,0 +1,2 @@
+link this file to your ghostty config installation
+ex: 'ln -s /Users/jcreid/Documents/CustomSetups/ConfigFiles/TerminalConfigs ~/.config/ghostty/config.ghostty

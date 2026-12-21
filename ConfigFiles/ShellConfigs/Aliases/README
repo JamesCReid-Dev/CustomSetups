@@ -1,0 +1,2 @@
+-add any alias commands to the command_aliases.json file
+-the helper script fish_alias_help.fish will be called when a new shell is created and aliases loaded into abbr

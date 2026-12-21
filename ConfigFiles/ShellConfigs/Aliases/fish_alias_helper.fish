@@ -1,5 +1,4 @@
 #!/usr/bin/env fish
-echo "Running inside Fish version $FISH_VERSION"
 
 if test -f ~/Documents/CustomSetups/ConfigFiles/ShellConfigs/Aliases/command_aliases.json; and type -q jq 
     jq -r 'to_entries[] | "\(.key)\t\(.value)"' ~/Documents/CustomSetups/ConfigFiles/ShellConfigs/Aliases/command_aliases.json | while read -l line
