@@ -1,10 +1,12 @@
 {
-   "c": "clear",
+   "..": "cd ..",
+   "...": "cd ../..",
+   "....": "cd ../../..","c": "clear",
    "ga": "git add *",
    "gs": "git status",
    "gc": "git commit -m",
    "gp": "git push origin main",
-   "..": "cd ..",
-   "...": "cd ../..",
-   "....": "cd ../../.."
+   "s3": "start_lmstudio_qwen3.6-35b-a3b",
+   "s4": "start_lmstudio_qwen4-35b-a3b",
+   "slm": "stop_lmstudio"   
 }
