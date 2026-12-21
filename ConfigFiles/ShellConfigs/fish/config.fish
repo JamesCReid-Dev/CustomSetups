@@ -1,6 +1,6 @@
 # load aliases using helper script
 if test -f ~/Documents/CustomSetups/ConfigFiles/ShellConfigs/Aliases/fish_alias_helper.sh
-    echo "Loading aliases..."
+    # echo "Loading aliases..."
     source ~/Documents/CustomSetups/ConfigFiles/ShellConfigs/Aliases/fish_alias_helper.sh
 end
 
@@ -19,4 +19,4 @@ end
 #    end
 #end
 
-#starship init fish | source
+starship init fish | source

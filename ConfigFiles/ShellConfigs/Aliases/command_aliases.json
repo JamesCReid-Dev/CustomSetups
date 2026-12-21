@@ -2,6 +2,7 @@
    "..": "cd ..",
    "...": "cd ../..",
    "....": "cd ../../..","c": "clear",
+   "a": "abbr",
    "ga": "git add *",
    "gs": "git status",
    "gc": "git commit -m",

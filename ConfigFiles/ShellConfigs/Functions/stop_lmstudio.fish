@@ -5,25 +5,31 @@ function stop_lmstudio
 echo "--> stopping LM Studio..."
 
     # Configure Local Anthropic Proxy Redirects
-    unset ANTHROPIC_BASE_URL="http://localhost:1234"
-    unset ANTHROPIC_AUTH_TOKEN="lmstudio"
+    set -e ANTHROPIC_BASE_URL
+    set -e ANTHROPIC_AUTH_TOKEN
     
     # Explicit IDE Integration Flags for Claude Code
-    unset CLAUDE_IDE_PORT=$ij_port
-    unset CLAUDE_IDE_TYPE="intellij"
+    set -e CLAUDE_IDE_PORT
+    set -e CLAUDE_IDE_TYPE
     
     # 5. Optimize Context & Default Model Targets for your 64GB M5 Pro Mac
-    unset CLAUDE_CODE_MAX_CONTEXT_TOKENS=128000
-    unset CLAUDE_MODEL="qwen3.6-35b-a3b"
-    unset ANTHROPIC_DEFAULT_SONNET_MODEL="qwen3.6-35b-a3b"
-    unset ANTHROPIC_DEFAULT_HAIKU_MODEL="qwen3.6-35b-a3b"
+    set -e CLAUDE_CODE_MAX_CONTEXT_TOKENS
+    set -e CLAUDE_MODEL
+    set -e ANTHROPIC_DEFAULT_SONNET_MODEL
+    set -e ANTHROPIC_DEFAULT_HAIKU_MODEL
     
 
+    # unload any models
+    lms unload --all
+    
     # graceful shutdown of LM Studio
     lms server stop
-    lms unload --all
-    pkill -f "LM Studio"
+    
+    # shutdown any daemon services
     lms daemon down
+    
+    # terminate any processes running that were missed
+    pkill -f "LM Studio"
    
 echo "---> LM Studio is terminated!"
     
