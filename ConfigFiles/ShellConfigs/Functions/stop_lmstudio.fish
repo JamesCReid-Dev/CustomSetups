@@ -2,7 +2,7 @@
 
 function stop_lmstudio
 
-echo "--> stopping LM Studio..."
+logger -t info "stopping LM Studio..."
 
     # Configure Local Anthropic Proxy Redirects
     set -e ANTHROPIC_BASE_URL
@@ -31,6 +31,6 @@ echo "--> stopping LM Studio..."
     # terminate any processes running that were missed
     pkill -f "LM Studio"
    
-echo "---> LM Studio is terminated!"
+logger -t info "LM Studio is terminated!"
     
 end    
