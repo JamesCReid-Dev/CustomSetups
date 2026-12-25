@@ -2,7 +2,8 @@
 
 function stop_lmstudio
 
-logger -t info "stopping LM Studio..."
+    clear
+    logger -t info "stopping LM Studio..."
 
     # Configure Local Anthropic Proxy Redirects
     set -e ANTHROPIC_BASE_URL
