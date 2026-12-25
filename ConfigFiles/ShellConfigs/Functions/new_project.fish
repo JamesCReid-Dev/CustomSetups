@@ -1,6 +1,10 @@
 #!/usr/bin/env fish
 
 function new_project --description "Create GitHub repo, local project dir, git setup, and Fish alias"
+
+    clear
+    logger info "Starting new project creation..."
+    
     # --- Configuration ---
     set -l base_dir "$HOME/Documents/SW_DEV/Projects"
     # Update this path to the exact location of your command_aliases.json
