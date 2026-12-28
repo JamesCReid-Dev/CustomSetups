@@ -6,7 +6,7 @@ function link_function
     logger info "Starting new project creation..."
     
     
-    set -g functionCodeDir "~/Documents/CustomScripts/ConfigFiles/ShellConfigs/Functions/"
+    set -g functionCodeDir "/Users/jcreid/Documents/CustomSetups/ConfigFiles/ShellConfigs/Functions"
     set -g functionLinkDir "~/.config/fish/functions"
     
     if not set -q argv[1]
@@ -19,6 +19,7 @@ function link_function
     
     logger debug "running ln -s $functionCodeDir/$functionName $functionLinkDir/$functionName ..."
     cd ~/.config/fish/functions
+    logger debug "ln -s $functionCodeDir/$functionName $functionName"
     ln -s $functionCodeDir/$functionName $functionName
     if test $status -ne 0
         logger -t error "Function links not created, please verify"
