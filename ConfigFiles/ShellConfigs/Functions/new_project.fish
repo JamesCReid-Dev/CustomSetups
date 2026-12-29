@@ -32,31 +32,79 @@ function cleanup
     # ---------------------------------------------------------
     logger info "Running cleanup to back out all changes..."
 
-    # Backing out Step 3: check if github repo has been created, if so delete it
+    read -P "Proceed with cleanup? [y/N]: " _confirm
+    if not string match -qi 'y' -- "$_confirm"
+        logger info "Cleanup aborted by user."
+        return 1
+    end
+
     set -f _repo_name $argv[1]
-    if gh repo view "$_repo_name" > /dev/null 2>&1
-        logger info "Deleting GitHub repo ($_repo_name)"
-        gh auth refresh -s delete_repo
-        gh repo delete "$_repo_name" --yes
+    set -f _project_dir $argv[2]
+    set -f _alias_file $argv[3]
+    set -f _shortcut_name $argv[4]
+
+    # Resolve GitHub owner for full repo reference (owner/repo)
+    set -f _gh_owner (gh api user --jq .login 2>/dev/null)
+    if test -z "$_gh_owner"
+        set -f _full_repo "$_repo_name"
+    else
+        set -f _full_repo "$_gh_owner/$_repo_name"
+    end
+
+    # Backing out Step 3: check if github repo has been created, if so delete it
+    logger info "[STEP 1/4] GitHub repository cleanup for '$_full_repo'..."
+    if gh repo view "$_full_repo" > /dev/null 2>&1
+        logger info "  -> Repo exists, deleting..."
+        gh repo delete "$_full_repo" --yes
+        logger info "[DONE] GitHub repo deleted."
+    else
+        logger info "[SKIP] GitHub repo does not exist — nothing to clean up."
+    end
+
+    if test "$NEW_PROJECT_DEBUG" = 1
+        read -n 1 -P "Press Enter to continue..." _dummy
     end
 
     # Backing out Step 4: remove local project directory
-    if test -d "$project_dir"
-        logger info "Deleting project directory ($project_dir)"
-        rm -rf "$project_dir"
+    logger info "[STEP 2/4] Local project directory cleanup for '$_project_dir'..."
+    if test -d "$_project_dir"
+        logger info "  -> Directory exists, removing..."
+        rm -rf "$_project_dir"
+        logger info "[DONE] Project directory removed."
+    else
+        logger info "[SKIP] Project directory does not exist — nothing to clean up."
+    end
+
+    if test "$NEW_PROJECT_DEBUG" = 1
+        read -n 1 -P "Press Enter to continue..." _dummy
     end
 
     # Backing out Step 5: remove abbr value if set
+    logger info "[STEP 3/4] Fish abbreviation cleanup for '$_shortcut_name'..."
     set -l target_abbr (abbr --show | string match -r "abbr -a -- (\S+) '?<value>'?" | tail -n 1)
-    logger debug "target abbr: ($target_abbr)"
     if test -n "$target_abbr"
+        logger info "  -> Found active abbr '$target_abbr', removing..."
         abbr -e $target_abbr
+        logger info "[DONE] Abbreviation removed."
+    else
+        logger info "[SKIP] No active abbreviation found — nothing to clean up."
+    end
+
+    if test "$NEW_PROJECT_DEBUG" = 1
+        read -n 1 -P "Press Enter to continue..." _dummy
     end
 
     # Backing out Step 5: remove alias from input file
-    logger debug "Removing alias. alias file ($alias_file)"
-    jq --arg k "$shortcut_name" 'del(.[$k])' "$alias_file" > "$alias_file.tmp" && mv "$alias_file.tmp" "$alias_file"
+    logger info "[STEP 4/4] JSON alias entry cleanup in '$_alias_file' for key '$_shortcut_name'..."
+    if jq -e --arg k "$_shortcut_name" "has(\$k)" "$_alias_file" >/dev/null 2>&1
+        logger info "  -> Entry exists, removing..."
+        jq --arg k "$_shortcut_name" 'del(.[$k])' "$_alias_file" > "$_alias_file.tmp" && mv "$_alias_file.tmp" "$_alias_file"
+        logger info "[DONE] JSON alias entry removed."
+    else
+        logger info "[SKIP] No JSON alias entry found — nothing to clean up."
+    end
 
+    logger info "Cleanup complete."
     return 0
 end
 
@@ -73,7 +121,7 @@ function new_project
     logger debug "base_dir = $base_dir"
 
     # Update this path to the exact location of your command_aliases.json
-    set -f alias_file "$HOME/Documents/CustomSetups/ConfigFiles/ShellConfigs/Aliases/command_aliases.json"
+    set -f alias_file "$base_dir/CustomSetups/ConfigFiles/ShellConfigs/Aliases/command_aliases.json"
 
     set -f SUCCESS 0
     set -f ERROR 1
@@ -89,11 +137,14 @@ function new_project
         end
     end
 
-    if not gh auth status >/dev/null 2>&1
-        logger error "GitHub CLI is not authenticated. Run 'gh auth login' first."
+    # Verify gh auth with a real API call (not just checking login state)
+    set -f _gh_owner (gh api user --jq .login 2>/dev/null)
+    if test -z "$_gh_owner"
+        logger error "GitHub CLI authentication failed or token expired."
+        logger info "Run 'gh auth login' to re-authenticate, then try again."
         return 1
     else
-        logger debug "GitHub CLI is authenticated."
+        logger debug "Authenticated as $_gh_owner."
     end
 
     if not test -f "$alias_file"
@@ -102,6 +153,17 @@ function new_project
     else
         logger debug "$alias_file found!"
     end
+
+    # Require Git 2.28+ (git init --branch is available since 2.28)
+    set -f _git_version (string match -r '[\d]+\.[\d]+\.[\d]+' -- (git version))
+    set -f _git_parts (string split '.' $_git_version)
+    if test "$_git_parts[1]" -lt 2; or test "$_git_parts[1]" -eq 2 -a "$_git_parts[2]" -lt 28
+        logger error "Git 2.28+ is required (found $_git_version)."
+        return 1
+    end
+
+    # Mark project directories as safe to avoid "dubious ownership" errors
+    git config --global --add safe.directory "$base_dir" >/dev/null 2>&1
 
     # Validate existing JSON before touching anything
     if not jq empty "$alias_file" >/dev/null 2>&1
@@ -183,12 +245,14 @@ function new_project
     end
 
     # Optional: Prompt for visibility (defaults to private)
-    read -P "Repository visibility? [private/public] (default: private): " visibility
-    set visibility (string trim -- (string lower -- "$visibility"))
-    if test -z "$visibility"
-        set visibility "private"
-    end
-    if not contains -- "$visibility" private public
+    set -f visibility "private"
+    read -P "Repository visibility? [private/public] ($visibility): " _input
+    set _input (string trim -- (string lower -- "$_input"))
+    if contains -- "$_input" private public
+        set visibility "$_input"
+    else if test -z "$_input"
+        # keep default
+    else
         logger error "Visibility must be 'private' or 'public'."
         return 1
     end
@@ -197,31 +261,49 @@ function new_project
     # -------------------------------------
     #     Step 3: Create Repo in GitHub
     # -------------------------------------
-    logger info "Creating $visibility GitHub repository '$project_name'..."
-    if not gh repo create "$project_name" "--$visibility"
-        logger error "Failed to create GitHub repository '$project_name' (it may already exist on GitHub)."
-        cleanup "$project_name"
-        return 1
-    else
-        logger info "Project repo ('$project_name') has been created in GitHub..."
-    end
+    logger info "Creating $visibility GitHub repository '$_gh_owner/$project_name'..."
 
-
-    # Retrieve the exact remote URL (respects your gh protocol: SSH or HTTPS)
-    set -f gh_protocol (gh config get git_protocol 2>/dev/null)
-    if test "$gh_protocol" = "ssh"
-        set -f remote_url (gh repo view "$project_name" --json sshUrl --jq '.sshUrl' 2>/dev/null)
-    else
-        set -f remote_url (gh repo view "$project_name" --json htmlUrl --jq '.htmlUrl' 2>/dev/null)
-        # Convert https://github.com/user/repo to https://github.com/user/repo.git
-        if test -n "$remote_url"
-            set -f remote_url "$remote_url.git"
+    # Check if repo already exists (leftover from a previous failed run)
+    set -f _repo_exists 0
+    if gh repo view "$_gh_owner/$project_name" > /dev/null 2>&1
+        set -f _repo_exists 1
+        logger warn "Repository '$_gh_owner/$project_name' already exists on GitHub."
+        read -P "Delete and recreate? [y/N]: " _recreate_confirm
+        if not string match -qi 'y' -- "$_recreate_confirm"
+            logger info "Using existing repository."
+        else
+            logger info "Deleting existing repository..."
+            gh repo delete "$_gh_owner/$project_name" --yes
+            set -f _repo_exists 0
         end
     end
 
+    if test "$_repo_exists" -eq 0
+        if not gh repo create "$_gh_owner/$project_name" "--$visibility"
+            logger error "Failed to create GitHub repository '$project_name'."
+            cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name"
+            return 1
+        else
+            logger info "Project repo ('$_gh_owner/$project_name') has been created in GitHub..."
+        end
+    else
+        logger info "Project repo ('$_gh_owner/$project_name') already exists — using it."
+    end
+
+    # Small delay to let GitHub propagate the new repo
+    sleep 2
+
+    # Retrieve the exact remote URL (respects your gh protocol: SSH or HTTPS)
+    set -f remote_url (gh repo view "$_gh_owner/$project_name" --json sshUrl,url \
+        --jq '.sshUrl // (.url + ".git")' 2>/dev/null)
+
     if test -z "$remote_url"
         logger error "Repo created, but failed to retrieve remote URL from GitHub."
-        cleanup "$project_name"
+        logger error "Owner: '$_gh_owner', Repo: '$project_name'. Check that the repo exists at https://github.com/$_gh_owner/$project_name"
+        # Debug: show raw response
+        logger debug "Raw gh repo view output:"
+        gh repo view "$_gh_owner/$project_name" --json sshUrl,url 2>&1 | head -5
+        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name"
         return 1
     end
     logger debug "Resolved remote URL: $remote_url"
@@ -233,7 +315,7 @@ function new_project
     logger info "Creating local directory: $project_dir"
     if not mkdir -p "$project_dir"
         logger error "Failed to create directory: $project_dir"
-        cleanup "$project_name"
+        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name"
         return 1
     else
         logger info "Local project directory ('$project_dir') created."
@@ -245,15 +327,15 @@ function new_project
     # ----------------------------------------------
     logger info "Initializing local Git repository (branch: main)..."
     if not git init -b main >/dev/null 2>&1
-        # Fallback for older git versions without -b
-        git init >/dev/null 2>&1
-        git branch -M main >/dev/null 2>&1
+        logger error "Failed to initialize Git repository."
+        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name"
+        return 1
     end
 
     logger info "Adding remote origin: $remote_url"
     if not git remote add origin "$remote_url"
         logger error "Failed to set remote origin."
-        cleanup "$project_name"
+        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name"
         return 1
     end
 
@@ -305,7 +387,7 @@ function new_project
         rm -f "$tmp_json"
         mv "$backup_file" "$alias_file"
         logger warn "Failed to update $alias_file; original file restored from backup."
-        cleanup "$project_name"
+        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name"
         return 1
     end
 

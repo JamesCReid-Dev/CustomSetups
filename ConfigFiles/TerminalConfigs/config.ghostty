@@ -50,7 +50,7 @@
 # # which is explained in the docs for that config option.
 # # Just for example:
 # resize-overlay-duration = 4s 200ms
-theme = catppuccin-mocha.conf
+theme = Catppuccin Mocha
 font-size = 19
 font-family = FiraCode Nerd Font Mono
 mouse-hide-while-typing = true
@@ -61,3 +61,4 @@ right-click-action = paste
 window-padding-x=12
 window-padding-y=12
 window-padding-balance=true
+command = /opt/homebrew/bin/fish
