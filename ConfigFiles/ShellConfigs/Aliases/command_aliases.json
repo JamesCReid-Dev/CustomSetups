@@ -32,7 +32,6 @@
   "s4": "start_lmstudio qwen/qwen4-35b-a3b",
   "sl": "stop_lmstudio",
   "_comment_projects": "project nav shortcuts",
-  "dmp": "cd ~/Documents/SW_DEV/Projects/demonewproject",
   "cs": "cd ~/Documents/SW_DEV/Projects/CustomSetups",
   "p4m": "cd ~/Documents/SW_DEV/Projects/Plated4Me"
 }
