@@ -42,6 +42,8 @@ function cleanup
     set -f _project_dir $argv[2]
     set -f _alias_file $argv[3]
     set -f _shortcut_name $argv[4]
+    set -f _jira_key $argv[5]
+    set -f _confluence_key $argv[6]
 
     # Resolve GitHub owner for full repo reference (owner/repo)
     set -f _gh_owner (gh api user --jq .login 2>/dev/null)
@@ -51,8 +53,40 @@ function cleanup
         set -f _full_repo "$_gh_owner/$_repo_name"
     end
 
+    # Backing out Step 3.5: check if Jira project has been created, if so delete it
+    if test -n "$_jira_key"
+        logger info "[STEP 1/6] Jira project cleanup for '$_jira_key'..."
+        if acli jira project view --key "$_jira_key" > /dev/null 2>&1
+            logger info "  -> Project exists, deleting..."
+            acli jira project delete --key "$_jira_key"
+            logger info "[DONE] Jira project deleted."
+        else
+            logger info "[SKIP] Jira project does not exist — nothing to clean up."
+        end
+    else
+        logger info "[SKIP] No Jira project key — nothing to clean up."
+    end
+
+    # Backing out Step 6.6: check if Confluence space has been created, if so delete it
+    if test -n "$_confluence_key"
+        logger info "[STEP 2/6] Confluence space cleanup for '$_confluence_key'..."
+        if acli confluence space view --key "$_confluence_key" > /dev/null 2>&1
+            logger info "  -> Space exists, archiving..."
+            acli confluence space archive --key "$_confluence_key"
+            logger info "[DONE] Confluence space archived."
+        else
+            logger info "[SKIP] Confluence space does not exist — nothing to clean up."
+        end
+    else
+        logger info "[SKIP] No Confluence space key — nothing to clean up."
+    end
+
+    if test "$NEW_PROJECT_DEBUG" = 1
+        read -n 1 -P "Press Enter to continue..." _dummy
+    end
+
     # Backing out Step 3: check if github repo has been created, if so delete it
-    logger info "[STEP 1/4] GitHub repository cleanup for '$_full_repo'..."
+    logger info "[STEP 3/6] GitHub repository cleanup for '$_full_repo'..."
     if gh repo view "$_full_repo" > /dev/null 2>&1
         logger info "  -> Repo exists, deleting..."
         gh repo delete "$_full_repo" --yes
@@ -66,7 +100,7 @@ function cleanup
     end
 
     # Backing out Step 4: remove local project directory
-    logger info "[STEP 2/4] Local project directory cleanup for '$_project_dir'..."
+    logger info "[STEP 4/6] Local project directory cleanup for '$_project_dir'..."
     if test -d "$_project_dir"
         logger info "  -> Directory exists, removing..."
         rm -rf "$_project_dir"
@@ -79,12 +113,11 @@ function cleanup
         read -n 1 -P "Press Enter to continue..." _dummy
     end
 
-    # Backing out Step 5: remove abbr value if set
-    logger info "[STEP 3/4] Fish abbreviation cleanup for '$_shortcut_name'..."
-    set -l target_abbr (abbr --show | string match -r "abbr -a -- (\S+) '?<value>'?" | tail -n 1)
-    if test -n "$target_abbr"
-        logger info "  -> Found active abbr '$target_abbr', removing..."
-        abbr -e $target_abbr
+    # Backing out Step 6: remove abbr value if set
+    logger info "[STEP 5/6] Fish abbreviation cleanup for '$_shortcut_name'..."
+    if abbr -q -- "$_shortcut_name"
+        logger info "  -> Found active abbr '$_shortcut_name', removing..."
+        abbr -e "$_shortcut_name"
         logger info "[DONE] Abbreviation removed."
     else
         logger info "[SKIP] No active abbreviation found — nothing to clean up."
@@ -94,8 +127,8 @@ function cleanup
         read -n 1 -P "Press Enter to continue..." _dummy
     end
 
-    # Backing out Step 5: remove alias from input file
-    logger info "[STEP 4/4] JSON alias entry cleanup in '$_alias_file' for key '$_shortcut_name'..."
+    # Backing out Step 6: remove alias from input file
+    logger info "[STEP 6/6] JSON alias entry cleanup in '$_alias_file' for key '$_shortcut_name'..."
     if jq -e --arg k "$_shortcut_name" "has(\$k)" "$_alias_file" >/dev/null 2>&1
         logger info "  -> Entry exists, removing..."
         jq --arg k "$_shortcut_name" 'del(.[$k])' "$_alias_file" > "$_alias_file.tmp" && mv "$_alias_file.tmp" "$_alias_file"
@@ -174,6 +207,87 @@ function new_project
     end
 
 
+    # ---------------------------------------------------
+    #     Step 0.4: Debug flag & helper
+    # ---------------------------------------------------
+    set -g _debug 0
+    set -f _filtered_argv $argv
+    for _arg in $argv
+        if test "$_arg" = "--debug"
+            set -g _debug 1
+            set -f _filtered_argv (string match -v -- "--debug" $_filtered_argv)
+        end
+    end
+
+    function wait_for_user
+        if test $_debug -eq 1
+            read -P "Press Enter to continue..."
+        end
+    end
+
+    # Replace $argv with cleaned args so project/shortcut/visibility/parsing works correctly
+    set argv $_filtered_argv
+
+
+    # ---------------------------------------------------
+    #     Step 0.5: Configure acli from secrets file
+    # ---------------------------------------------------
+    set -f secrets_file ~/.config/fish/Functions/.env.secrets
+    if not test -f "$secrets_file"
+        set -f secrets_file ~/.config/fish/functions/.env.secrets
+    end
+    if not test -f "$secrets_file"
+        set -f secrets_file ~/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/ShellConfigs/Functions/.env.secrets
+    end
+
+    if test -f "$secrets_file"
+        source "$secrets_file"
+    end
+
+    set -f _jira_token ""
+    set -f _conf_token ""
+    if test -n "$ATLAS_JIRA_API_TOKEN"
+        set -f _jira_token "$ATLAS_JIRA_API_TOKEN"
+    end
+    if test -n "$ATLAS_CONFLUENCE_API_TOKEN"
+        set -f _conf_token "$ATLAS_CONFLUENCE_API_TOKEN"
+    end
+
+    if test -n "$_jira_token"
+        logger info "Configuring acli Jira auth from secrets file..."
+        echo "$_jira_token" | acli jira auth login --site "jamescreiddev-tbs.atlassian.net" --email "jamescreid.dev@gmail.com" --token
+        if acli jira auth status > /dev/null 2>&1
+            logger info "Jira auth configured successfully."
+        else
+            logger error "Failed to configure Jira auth from secrets file."
+            logger error "Run 'acli jira auth login' manually to diagnose."
+            return 1
+        end
+    else
+        logger error "Missing ATLAS_JIRA_API_TOKEN in .env.secrets — acli auth cannot be configured."
+        logger error "Create an API token at https://id.atlassian.com/manage-profile/security/api-tokens"
+        logger error "Add it to ~/.config/fish/Functions/.env.secrets as: ATLAS_JIRA_API_TOKEN=your_token_here"
+        return 1
+    end
+
+    if test -n "$_conf_token"
+        logger info "Configuring acli Confluence auth from secrets file..."
+        echo "$_conf_token" | acli confluence auth login --site "jamescreiddev-tbs.atlassian.net" --email "jamescreid.dev@gmail.com" --token
+        if acli confluence auth status > /dev/null 2>&1
+            logger info "Confluence auth configured successfully."
+        else
+            logger error "Failed to configure Confluence auth from secrets file."
+            logger error "Run 'acli confluence auth login' manually to diagnose."
+            return 1
+        end
+    else
+        logger error "Missing ATLAS_CONFLUENCE_API_TOKEN in .env.secrets — Confluence auth cannot be configured."
+        logger error "Create an API token at https://id.atlassian.com/manage-profile/security/api-tokens"
+        logger error "Add it to ~/.config/fish/Functions/.env.secrets as: ATLAS_CONFLUENCE_API_TOKEN=your_token_here"
+        return 1
+    end
+
+
     # ---------------------------------------
     #     Step 1: Prompt for Project Name
     # ---------------------------------------
@@ -246,15 +360,25 @@ function new_project
 
     # Optional: Prompt for visibility (defaults to private)
     set -f visibility "private"
-    read -P "Repository visibility? [private/public] ($visibility): " _input
-    set _input (string trim -- (string lower -- "$_input"))
-    if contains -- "$_input" private public
-        set visibility "$_input"
-    else if test -z "$_input"
-        # keep default
+    if set -q argv[3]; and test -n "$argv[3]"
+        set _input (string trim -- (string lower -- "$argv[3]"))
+        if contains -- "$_input" private public
+            set visibility "$_input"
+        else
+            logger error "Visibility must be 'private' or 'public'."
+            return 1
+        end
     else
-        logger error "Visibility must be 'private' or 'public'."
-        return 1
+        read -P "Repository visibility? [private/public] ($visibility): " _input
+        set _input (string trim -- (string lower -- "$_input"))
+        if contains -- "$_input" private public
+            set visibility "$_input"
+        else if test -z "$_input"
+            # keep default
+        else
+            logger error "Visibility must be 'private' or 'public'."
+            return 1
+        end
     end
 
 
@@ -281,7 +405,7 @@ function new_project
     if test "$_repo_exists" -eq 0
         if not gh repo create "$_gh_owner/$project_name" "--$visibility"
             logger error "Failed to create GitHub repository '$project_name'."
-            cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name"
+            cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "" ""
             return 1
         else
             logger info "Project repo ('$_gh_owner/$project_name') has been created in GitHub..."
@@ -289,6 +413,9 @@ function new_project
     else
         logger info "Project repo ('$_gh_owner/$project_name') already exists — using it."
     end
+
+    logger info "GitHub repository created."
+    wait_for_user
 
     # Small delay to let GitHub propagate the new repo
     sleep 2
@@ -303,7 +430,7 @@ function new_project
         # Debug: show raw response
         logger debug "Raw gh repo view output:"
         gh repo view "$_gh_owner/$project_name" --json sshUrl,url 2>&1 | head -5
-        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name"
+        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "" ""
         return 1
     end
     logger debug "Resolved remote URL: $remote_url"
@@ -313,30 +440,59 @@ function new_project
     #     Step 4: Create Local Project Directory
     # ----------------------------------------------
     logger info "Creating local directory: $project_dir"
+
+    if test -d "$project_dir"
+        logger warn "Directory '$project_dir' already exists."
+        read -P "Delete and recreate? [y/N]: " _recreate_confirm
+        if not string match -qi 'y' -- "$_recreate_confirm"
+            logger info "Aborted — directory already exists."
+            cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "$_jira_key" "$_confluence_key"
+            return 1
+        else
+            logger info "Removing existing directory..."
+            rm -rf "$project_dir"
+        end
+    end
+
     if not mkdir -p "$project_dir"
         logger error "Failed to create directory: $project_dir"
-        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name"
+        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "$_jira_key" "$_confluence_key"
         return 1
     else
         logger info "Local project directory ('$project_dir') created."
     end
 
+    read -P "Press Enter to continue..." _break
+
 
     # ----------------------------------------------
     #     Step 5: Git Init + Remote + Fetch/Checkout
     # ----------------------------------------------
+    logger info "Changing to project directory for git init: $project_dir"
+    if not cd "$project_dir"
+        logger error "Failed to cd into $project_dir."
+        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "" ""
+        return 1
+    end
+
     logger info "Initializing local Git repository (branch: main)..."
     if not git init -b main >/dev/null 2>&1
         logger error "Failed to initialize Git repository."
-        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name"
+        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "" ""
         return 1
     end
 
     logger info "Adding remote origin: $remote_url"
-    if not git remote add origin "$remote_url"
-        logger error "Failed to set remote origin."
-        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name"
-        return 1
+    if git remote | grep -q origin
+        logger warn "Remote 'origin' already exists."
+        git remote set-url origin "$remote_url"
+        logger info "  -> Updated remote URL."
+    else
+        if not git remote add origin "$remote_url"
+            logger error "Failed to set remote origin."
+            cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "" ""
+            return 1
+        end
     end
 
     logger info "Fetching from origin and setting up branch tracking..."
@@ -354,6 +510,9 @@ function new_project
             logger info "Remote repository is empty. Local 'main' branch is ready (use 'git push -u origin main' after your first commit)."
         end
     end
+
+    logger info "Git repository initialised and remote set."
+    read -P "Press Enter to continue..." _break
 
 
     # -----------------------------------------------------------
@@ -382,13 +541,208 @@ function new_project
         rm -f "$backup_file"
         # Immediately register in current Fish session so you don't have to reload
         abbr -a -- "$shortcut_name" "$target_cmd"
-        logger debug "Added '$shortcut_name' -> '$target_cmd' and registered live abbreviation."
+        logger info "Added '$shortcut_name' -> '$target_cmd' and registered live abbreviation."
     else
         rm -f "$tmp_json"
         mv "$backup_file" "$alias_file"
         logger warn "Failed to update $alias_file; original file restored from backup."
-        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name"
+        cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "" ""
         return 1
+    end
+
+    logger info "Aliases updated. Shortcut '$shortcut_name' is active."
+    read -P "Press Enter to continue..." _break
+
+
+    # -----------------------------------------------------------
+    #     Step 6.5: Create Jira Project
+    # -----------------------------------------------------------
+    logger info "Checking if 'acli' is available for Jira project creation..."
+
+    set -f _has_acli 0
+    if command -q acli
+        set -f _has_acli 1
+        logger debug "acli found."
+    else
+        logger warn "acli (Atlassian CLI) not found — skipping Jira project creation."
+        logger info "Install acli from https://developer.atlassian.com/cli/ to auto-create a Jira project."
+    end
+
+    set -f _jira_project_key ""
+    set -f _jira_project_name ""
+
+    if test $_has_acli -eq 1
+        # Generate a Jira-friendly project key (uppercase, max 10 chars)
+        set -f _jira_key (string upper -- (string sub -l 10 -- "$project_name") | string replace -r '[^A-Z0-9]' '' | string replace -r '^\d' '_' | string sub -l 10)
+
+        # Prompt for project key (default to generated)
+        read -P "Jira project key? [$_jira_key]: " _key_input
+        set _key_input (string trim -- "$_key_input")
+        if test -n "$_key_input"
+            set _jira_key "$_key_input"
+        end
+
+        # Validate Jira project key: uppercase letters and digits only, max 10 chars
+        if not string match -qr '^[A-Z0-9]{1,10}$' -- "$_jira_key"
+            logger error "Invalid Jira project key '$_jira_key'. Must be 1-10 uppercase letters/digits."
+            cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "$_jira_key" ""
+            return 1
+        end
+
+        # Prompt for full project name (defaults to repo project name)
+        read -P "Jira project name? (default: $project_name): " _name_input
+        set _name_input (string trim -- "$_name_input")
+        if test -n "$_name_input"
+            set _jira_project_name "$_name_input"
+        else
+            set _jira_project_name "$project_name"
+        end
+
+        # Prompt for project lead email (required by acli)
+        set -f _gh_email (gh api user --jq '.email // empty' 2>/dev/null)
+        read -P "Project lead email? [$_gh_email]: " _lead_email_input
+        set _lead_email_input (string trim -- "$_lead_email_input")
+        if test -n "$_lead_email_input"
+            set _lead_email "$_lead_email_input"
+        else if test -n "$_gh_email"
+            set _lead_email "$_gh_email"
+        end
+
+        if test -z "$_lead_email"
+            logger error "Project lead email is required (cannot be empty)."
+            cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "$_jira_key" ""
+            return 1
+        end
+
+        # Choose project type
+        set -f _project_type "software"
+        read -P "Project type? [software/business/service_desk] ($_project_type): " _pt_input
+        set _pt_input (string trim -- (string lower -- "$_pt_input"))
+        if contains -- "$_pt_input" software business service_desk
+            set _project_type "$_pt_input"
+        else if test -z "$_pt_input"
+            # keep default
+        else
+            logger error "Project type must be 'software', 'business', or 'service_desk'."
+            cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "$_jira_key" ""
+            return 1
+        end
+
+        # Check if project already exists
+        logger info "Checking for existing Jira project with key '$_jira_key'..."
+        if acli jira project view --key "$_jira_key" > /dev/null 2>&1
+            logger warn "Jira project '$_jira_key' ($_jira_project_name) already exists."
+            read -P "Use existing project? [y/N]: " _confirm
+            if not string match -qi 'y' -- "$_confirm"
+                logger info "Aborted — please create a Jira project first or choose a different key."
+                cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "$_jira_key" ""
+                return 1
+            else
+                logger info "Using existing Jira project '$_jira_key'."
+            end
+        else
+            # Generate JSON for acli --from-json
+            logger info "Creating Jira project '$_jira_key' — '$_jira_project_name'..."
+            set -f _jira_json (mktemp)
+            jq -n \
+                --arg k "$_jira_key" \
+                --arg n "$_jira_project_name" \
+                --arg e "$_lead_email" \
+                --arg pt "$_project_type" \
+                '{
+                    key: $k,
+                    name: $n,
+                    leadAccountEmail: $e,
+                    projectTypeKey: $pt,
+                    description: "Project created via new_project script",
+                    assigneeType: "PROJECT_LEAD"
+                }' > "$_jira_json"
+
+            if not acli jira project create --from-json "$_jira_json"
+                logger error "Failed to create Jira project '$_jira_key'."
+                rm -f "$_jira_json"
+                cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "$_jira_key" ""
+                return 1
+            end
+            rm -f "$_jira_json"
+            logger info "Jira project '$_jira_key' created successfully."
+        end
+        read -P "Press Enter to continue..." _break
+
+        # Store for cleanup reference
+        set -f _jira_project_key "$_jira_key"
+    end
+
+
+    # -----------------------------------------------------------
+    #     Step 6.6: Create Confluence Space
+    # -----------------------------------------------------------
+    set -f _confluence_key ""
+
+    if test $_has_acli -eq 1
+        # Check acli Confluence auth
+        set -f _confluence_auth 0
+        if acli confluence auth status > /dev/null 2>&1
+            set -f _confluence_auth 1
+            logger debug "Confluence auth verified via status check."
+        else
+            logger error "acli not authenticated for Confluence. Run 'acli confluence auth login' then retry."
+            cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "$_jira_key" ""
+            return 1
+        end
+
+        if test $_confluence_auth -eq 1
+            # Derive Confluence space key from Jira key (append "DOC", max 255 chars, alphanumeric only)
+            set -f _conf_key_base (string sub -l 5 -- "$_jira_key")DOC
+
+            # Prompt for space key (default to derived)
+            read -P "Confluence space key? [$_conf_key_base]: " _conf_key_input
+            set _conf_key_input (string trim -- "$_conf_key_input")
+            if test -n "$_conf_key_input"
+                set _confluence_key "$_conf_key_input"
+            else
+                set _confluence_key "$_conf_key_base"
+            end
+
+            # Validate Confluence space key: alphanumeric only, max 255 chars
+            if not string match -qr '^[A-Za-z0-9]{1,255}$' -- "$_confluence_key"
+                logger error "Invalid Confluence space key '$_confluence_key'. Must be 1-255 alphanumeric characters only (no hyphens)."
+                cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "$_jira_key" "$_confluence_key"
+                return 1
+            end
+
+            # Use the same project name as Jira (or let user override)
+            set -f _conf_space_name "$_jira_project_name"
+            read -P "Confluence space name? (default: $_jira_project_name): " _conf_name_input
+            set _conf_name_input (string trim -- "$_conf_name_input")
+            if test -n "$_conf_name_input"
+                set _conf_space_name "$_conf_name_input"
+            end
+
+            # Check if space already exists
+            logger info "Checking for existing Confluence space with key '$_confluence_key'..."
+            if acli confluence space view --key "$_confluence_key" > /dev/null 2>&1
+                logger warn "Confluence space '$_confluence_key' ($_conf_space_name) already exists."
+                read -P "Use existing space? [y/N]: " _conf_confirm
+                if not string match -qi 'y' -- "$_conf_confirm"
+                    logger info "Aborted — please create a Confluence space first or choose a different key."
+                    cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "$_jira_key" "$_confluence_key"
+                    return 1
+                else
+                    logger info "Using existing Confluence space '$_confluence_key'."
+                end
+            else
+                logger info "Creating Confluence space '$_confluence_key' — '$_conf_space_name'..."
+                if not acli confluence space create --key "$_confluence_key" --name "$_conf_space_name"
+                    logger error "Failed to create Confluence space '$_confluence_key'."
+                    cleanup "$project_name" "$project_dir" "$alias_file" "$shortcut_name" "$_jira_key" "$_confluence_key"
+                    return 1
+                else
+                    logger info "Confluence space '$_confluence_key' created successfully."
+                end
+            end
+            read -P "Press Enter to continue..." _break
+        end
     end
 
 
@@ -402,6 +756,46 @@ function new_project
     end
 
     logger info "Project '$project_name' is ready! Use '$shortcut_name' anytime to jump here."
+    read -P "Press Enter to continue..." _break
+
+
+    # -----------------------------------------------------------
+    #     Step 8: Write Project Metadata
+    # -----------------------------------------------------------
+    logger info "Writing project metadata to $project_dir/.project-meta.json..."
+    set -f meta_file "$project_dir/.project-meta.json"
+    set -f _created_at (date -u +"%Y-%m-%dT%H:%M:%SZ")
+    set -f _meta_jira_key ""
+    set -f _meta_confluence_key ""
+
+    if test -n "$_jira_key"
+        set _meta_jira_key "$_jira_key"
+        set _meta_confluence_key (string sub -l 5 -- "$_jira_key")DOC
+    end
+
+    jq -n \
+        --arg pn "$project_name" \
+        --arg sn "$shortcut_name" \
+        --arg gr "$_gh_owner/$project_name" \
+        --arg jk "$_meta_jira_key" \
+        --arg ck "$_meta_confluence_key" \
+        --arg ca "$_created_at" \
+        '{
+            project_name: $pn,
+            shortcut_name: $sn,
+            github_repo: $gr,
+            jira_key: $jk,
+            confluence_key: $ck,
+            created_at: $ca
+        }' > "$meta_file" 2>/dev/null
+
+    if test $status -eq 0
+        logger info "Metadata file written successfully."
+    else
+        logger warn "Failed to write metadata file."
+    end
+    read -P "Press Enter to continue..." _break
+
     logger debug "DONE!"
 
     return 0

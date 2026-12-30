@@ -294,6 +294,68 @@ exec $REAL_JQ $argv
 JQEOF
 chmod +x "$MOCK_BIN/jq"
 
+# Mock acli — simulate Jira/Confluence operations
+cat > "$MOCK_BIN/acli" << 'ACLEOF'
+#!/usr/bin/env fish
+if test (count $argv) -lt 2
+    return 0
+end
+switch "$argv[1]"
+    case "jira"
+        if test (count $argv) -ge 2
+            and test "$argv[2]" = "project"
+            and test (count $argv) -ge 3
+            and test "$argv[3]" = "view"
+                # Simulate: project does not exist
+                return 1
+            else if test (count $argv) -ge 3
+                and test "$argv[3]" = "delete"
+                    echo "[MOCK-ACLII] project delete $argv[4..-1]" >&2
+                    return 0
+            else if test (count $argv) -ge 3
+                and test "$argv[3]" = "create"
+                    set -f i 4
+                    while test $i -le (count $argv)
+                        if test "$argv[$i]" = "--key"
+                            echo "[MOCK-ACLII] project create --key $argv[(math $i + 1)]" >&2
+                        else if test "$argv[$i]" = "--name"
+                            echo "[MOCK-ACLII] project create --name $argv[(math $i + 1)]" >&2
+                        end
+                        set i (math $i + 1)
+                    end
+                    return 0
+            end
+        end
+    case "confluence"
+        if test (count $argv) -ge 2
+            and test "$argv[2]" = "space"
+            and test (count $argv) -ge 3
+            and test "$argv[3]" = "view"
+                # Simulate: space does not exist
+                return 1
+            else if test (count $argv) -ge 3
+                and test "$argv[3]" = "archive"
+                    echo "[MOCK-ACLII] space archive $argv[4..-1]" >&2
+                    return 0
+            else if test (count $argv) -ge 3
+                and test "$argv[3]" = "create"
+                    set -f i 4
+                    while test $i -le (count $argv)
+                        if test "$argv[$i]" = "--key"
+                            echo "[MOCK-ACLII] space create --key $argv[(math $i + 1)]" >&2
+                        else if test "$argv[$i]" = "--name"
+                            echo "[MOCK-ACLII] space create --name $argv[(math $i + 1)]" >&2
+                        end
+                        set i (math $i + 1)
+                    end
+                    return 0
+            end
+        end
+end
+return 0
+ACLEOF
+chmod +x "$MOCK_BIN/acli"
+
 # Mock mkdir, cp, mv, rm — pass through to real ones
 set -f REAL_MKDIR (which mkdir)
 set -f REAL_CP (which cp)
