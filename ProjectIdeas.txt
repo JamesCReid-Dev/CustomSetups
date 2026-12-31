@@ -1,0 +1,25 @@
+links:
+
+ghostty config
+~/.config/ghostty/config.ghostty ~/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/TerminalConfigs/config.ghostty
+
+
+starship
+~/.config/starship.toml ~/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/Prompts/starship/starship.toml
+
+
+fish
+~/.config/fish/config.fish ~/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/ShellConfigs/fish/config.sh
+
+prompt
+
+
+alias
+
+
+
+
+TODO:
+1- add a mechanism to a deployment folder for all code that is on main branch to deploy to local w/s and then link all config files to the new fdirectory. This will allow me to do development in isolation without impacting local env setup. Create a GH action step to deploy code on merge into main
+
+2- update the link script to create links based on mapping or inside script with argument for production script location
