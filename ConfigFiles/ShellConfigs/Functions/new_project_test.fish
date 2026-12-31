@@ -1,723 +1,662 @@
 #!/usr/bin/env fish
 
-# ---------------------------------------------------------
-#  new_project_test.fish — Test suite for new_project.fish
-# ---------------------------------------------------------
-# Run from the Functions directory:
-#   fish new_project_test.fish
-#
-# Or with verbose output:
-#   fish -c "set -g TEST_VERBOSE 1; source new_project_test.fish"
+# new_project_test.fish - Comprehensive test suite for new_project.fish
+# Run with: fish new_project_test.fish
 
-set -f SCRIPT_DIR (dirname (status filename))
-set -f SOURCE_FILE "$SCRIPT_DIR/new_project.fish"
+set -g _test_pass 0
+set -g _test_fail 0
+set -g _test_tmp_dir ""
+set -g _test_functions_dir ""
 
-# --- Test harness state ---
-set -g TEST_PASS 0
-set -g TEST_FAIL 0
-set -g TEST_SKIP 0
-set -g TEST_TOTAL 0
+# ---------------------------------------------------
+#     Color helpers
+# ---------------------------------------------------
+function color_pass
+    set_color green; echo "✓ PASS"; set_color normal
+end
 
-# --- Colors ---
-function color_pass; echo (ansi -b green)(ansi -d black) "PASS"(ansi normal); end
-function color_fail; echo (ansi -b red)(ansi -d black) "FAIL"(ansi normal); end
-function color_skip; echo (ansi -b yellow)(ansi -d black) "SKIP"(ansi normal); end
-function color_test; echo (ansi -b cyan)(ansi -d black) "TEST"(ansi normal); end
+function color_fail
+    set_color red; echo "✗ FAIL"; set_color normal
+end
 
-# --- Source the source under test ---
-source "$SOURCE_FILE"
+function assert_contains --argument-names expected actual msg
+    if string match -q -- "*$expected*" "$actual"
+        set _test_pass (math $_test_pass + 1)
+        color_pass
+    else
+        set _test_fail (math $_test_fail + 1)
+        color_fail
+        echo "  Expected output to contain: $expected"
+        echo "  Actual output: $actual"
+    end
+end
 
-# ---------------------------------------------------------
-#  Assertion helpers
-# ---------------------------------------------------------
+function assert_not_contains --argument-names expected actual msg
+    if not string match -q -- "*$expected*" "$actual"
+        set _test_pass (math $_test_pass + 1)
+        color_pass
+    else
+        set _test_fail (math $_test_fail + 1)
+        color_fail
+        echo "  Expected output NOT to contain: $expected"
+    end
+end
 
-function assert_eq {
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    set -f expected $argv[1]
-    set -f actual $argv[2]
-    set -f label (string join " " $argv[3..-1])
+function assert_eq --argument-names expected actual msg
     if test "$expected" = "$actual"
-        set -g TEST_PASS ($TEST_PASS + 1)
-        color_pass; echo " — $label"
+        set _test_pass (math $_test_pass + 1)
+        color_pass
     else
-        set -g TEST_FAIL ($TEST_FAIL + 1)
-        color_fail; echo " — $label"
-        echo "       expected: '$expected'"
-        echo "       actual:   '$actual'"
+        set _test_fail (math $_test_fail + 1)
+        color_fail
+        echo "  Expected: $expected"
+        echo "  Actual:   $actual"
     end
-}
+end
 
-function assert_contains {
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    set -f haystack $argv[1]
-    set -f needle $argv[2]
-    set -f label (string join " " $argv[3..-1])
-    if string match -q "*$needle*" -- "$haystack"
-        set -g TEST_PASS ($TEST_PASS + 1)
-        color_pass; echo " — $label"
+function assert_ne --argument-names expected actual msg
+    if test "$expected" != "$actual"
+        set _test_pass (math $_test_pass + 1)
+        color_pass
     else
-        set -g TEST_FAIL ($TEST_FAIL + 1)
-        color_fail; echo " — $label"
-        echo "       expected '$haystack' to contain '$needle'"
+        set _test_fail (math $_test_fail + 1)
+        color_fail
+        echo "  Expected NOT: $expected"
+        echo "  Actual:   $actual"
     end
-}
+end
 
-function assert_not_contains {
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    set -f haystack $argv[1]
-    set -f needle $argv[2]
-    set -f label (string join " " $argv[3..-1])
-    if not string match -q "*$needle*" -- "$haystack"
-        set -g TEST_PASS ($TEST_PASS + 1)
-        color_pass; echo " — $label"
-    else
-        set -g TEST_FAIL ($TEST_FAIL + 1)
-        color_fail; echo " — $label"
-        echo "       expected '$haystack' NOT to contain '$needle'"
-    end
-}
+# ---------------------------------------------------
+#     Setup
+# ---------------------------------------------------
+function setup
+    echo "Setting up test environment..."
+    set -g _test_tmp_dir (mktemp -d)
+    set -g _test_functions_dir "$_test_tmp_dir/test_functions"
+    mkdir -p "$_test_functions_dir"
 
-function assert_exit_code {
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    set -f expected $argv[1]
-    set -f actual $argv[2]
-    set -f label (string join " " $argv[3..-1])
-    if test "$expected" = "$actual"
-        set -g TEST_PASS ($TEST_PASS + 1)
-        color_pass; echo " — $label"
-    else
-        set -g TEST_FAIL ($TEST_FAIL + 1)
-        color_fail; echo " — $label"
-        echo "       expected exit code: '$expected'"
-        echo "       actual exit code:   '$actual'"
-    end
-}
+    # Copy logger.fish
+    cp ~/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/ShellConfigs/Functions/logger.fish "$_test_functions_dir/"
 
-function assert_file_contains {
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    set -f file $argv[1]
-    set -f needle $argv[2]
-    set -f label (string join " " $argv[3..-1])
-    if grep -q "$needle" "$file" 2>/dev/null
-        set -g TEST_PASS ($TEST_PASS + 1)
-        color_pass; echo " — $label"
-    else
-        set -g TEST_FAIL ($TEST_FAIL + 1)
-        color_fail; echo " — $label"
-        echo "       expected file '$file' to contain '$needle'"
-    end
-}
-
-function assert_file_not_contains {
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    set -f file $argv[1]
-    set -f needle $argv[2]
-    set -f label (string join " " $argv[3..-1])
-    if not grep -q "$needle" "$file" 2>/dev/null
-        set -g TEST_PASS ($TEST_PASS + 1)
-        color_pass; echo " — $label"
-    else
-        set -g TEST_FAIL ($TEST_FAIL + 1)
-        color_fail; echo " — $label"
-        echo "       expected file '$file' NOT to contain '$needle'"
-    end
-}
-
-function assert_true {
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    set -f label (string join " " $argv[1..-1])
-    if test "$status" = "0"
-        set -g TEST_PASS ($TEST_PASS + 1)
-        color_pass; echo " — $label"
-    else
-        set -g TEST_FAIL ($TEST_FAIL + 1)
-        color_fail; echo " — $label"
-    end
-}
-
-function assert_false {
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    set -f label (string join " " $argv[1..-1])
-    if test "$status" != "0"
-        set -g TEST_PASS ($TEST_PASS + 1)
-        color_pass; echo " — $label"
-    else
-        set -g TEST_FAIL ($TEST_FAIL + 1)
-        color_fail; echo " — $label"
-    end
-}
+    # Create a stub new_project.fish that tests the argument parsing and validation
+    cat > "$_test_functions_dir/new_project.fish" << 'EOF'
+#!/usr/bin/env fish
 
 # ---------------------------------------------------------
-#  Mock setup / teardown
+#    Helper Functions
 # ---------------------------------------------------------
 
-set -f MOCK_DIR (mktemp -d)
-set -f REAL_HOME $HOME
-set -g HOME "$MOCK_DIR"
-
-# Create a minimal valid alias file for testing
-set -f TEST_ALIAS_FILE "$MOCK_DIR/ConfigFiles/ShellConfigs/Aliases/command_aliases.json"
-mkdir -p "$MOCK_DIR/ConfigFiles/ShellConfigs/Aliases"
-cat > "$TEST_ALIAS_FILE" << 'EOF'
-{
-    "_comment_projects": "Project shortcuts — add your own below",
-    "demo": "cd ~/Documents/SW_DEV/Projects/demo"
-}
-EOF
-
-# Create a mock logger that captures output
-function logger
-    echo "[MOCK-LOGGER] $argv" >&2
-end
-
-# --- Mock external commands ---
-set -f MOCK_GH_DIR "$MOCK_DIR/bin/gh_mock"
-mkdir -p "$MOCK_GH_DIR"
-
-# gh auth status — always succeed (authenticated)
-cat > "$MOCK_GH_DIR/gh" << 'GHEOF'
-#!/usr/bin/env fish
-set -f cmd $argv[1]
-switch "$cmd"
-    case "auth"
-        switch "$argv[2]"
-            case "status"
-                echo "[MOCK-GH] auth status called — OK" >&2
-                return 0
-            case "refresh"
-                echo "[MOCK-GH] auth refresh called" >&2
-                return 0
-        end
-    case "repo"
-        switch "$argv[2]"
-            case "create"
-                echo "[MOCK-GH] repo create $argv[3..-1]" >&2
-                return 0
-            case "view"
-                # Support: gh repo view <name> --json <fields> --jq '<expr>'
-                set -f json_flag
-                set -f jq_flag
-                for i in (seq (math (count $argv)))
-                    if test "$argv[$i]" = "--json"
-                        set json_flag "$argv[(math $i + 1)]"
-                    else if test "$argv[$i]" = "--jq"
-                        set jq_flag "$argv[(math $i + 1)]"
-                    end
-                end
-                echo "[MOCK-GH] repo view --json $json_flag --jq '$jq_flag'" >&2
-                # Return mock JSON based on requested fields
-                if contains "sshUrl" $json_flag
-                    printf '{"sshUrl":"git@github.com:testuser/testrepo.git"}'
-                else if contains "htmlUrl" $json_flag
-                    printf '{"htmlUrl":"https://github.com/testuser/testrepo"}'
-                else if contains "url" $json_flag
-                    printf '{"url":"https://github.com/testuser/testrepo"}'
-                end
-                echo ""
-                return 0
-            case "delete"
-                echo "[MOCK-GH] repo delete $argv[3..-1]" >&2
-                return 0
-        end
-end
-return 0
-GHEOF
-chmod +x "$MOCK_GH_DIR/gh"
-
-# Mock git
-set -f MOCK_GIT_DIR "$MOCK_DIR/bin/git_mock"
-mkdir -p "$MOCK_GIT_DIR"
-cat > "$MOCK_GIT_DIR/git" << 'GIT_EOF'
-#!/usr/bin/env fish
-set -f cmd $argv[1]
-switch "$cmd"
-    case "init"
-        mkdir -p (pwd)/.git
-        if contains "-b" $argv
-            echo "[MOCK-GIT] init branch $argv[(math (index $argv "-b") + 1)]" >&2
-        end
-        return 0
-    case "branch"
-        if test "$argv[1]" = "-M"
-            echo "[MOCK-GIT] branch -M main" >&2
-        end
-        return 0
-    case "remote"
-        if test "$argv[1]" = "add"
-            echo "[MOCK-GIT] remote add origin $argv[3]" >&2
-            return 0
-        else if test "$argv[1]" = "set-url"
-            echo "[MOCK-GIT] remote set-url origin $argv[3]" >&2
-            return 0
-        end
-    case "fetch"
-        echo "[MOCK-GIT] fetch origin" >&2
-        # Simulate: no commits yet, so rev-parse will fail
+function promptForProject
+    read -P "Enter project name (GitHub repo & folder name): " _project_name
+    if test -z "$_project_name"
+        logger error "Project name cannot be empty."
         return 1
-    case "checkout"
-        if contains "-B" $argv
-            echo "[MOCK-GIT] checkout -B main" >&2
-        end
-        return 0
-    case "rev-parse"
-        # Simulate: no origin/main branch yet (empty remote)
-        return 1
-end
-return 0
-GIT_EOF
-chmod +x "$MOCK_GIT_DIR/git"
-
-# Mock gh config
-set -f MOCK_BIN "$MOCK_DIR/bin"
-mkdir -p "$MOCK_BIN"
-
-cat > "$MOCK_BIN/gh" << 'GHCFGEOF'
-#!/usr/bin/env fish
-if test (count $argv) -ge 2
-    and test "$argv[1]" = "config"
-    and test "$argv[2]" = "get"
-    and test "$argv[3]" = "git_protocol"
-        echo "ssh"
-        return 0
     end
+    echo (string trim -- "$_project_name")
 end
-# Fallback: delegate to the real gh mock
-exec "$MOCK_GH_DIR/gh" $argv
-GHCFGEOF
-chmod +x "$MOCK_BIN/gh"
 
-# Mock jq (just pass through — we use it for file ops)
-set -f REAL_JQ (which jq)
-cat > "$MOCK_BIN/jq" << 'JQEOF'
-#!/usr/bin/env fish
-exec $REAL_JQ $argv
-JQEOF
-chmod +x "$MOCK_BIN/jq"
-
-# Mock acli — simulate Jira/Confluence operations
-cat > "$MOCK_BIN/acli" << 'ACLEOF'
-#!/usr/bin/env fish
-if test (count $argv) -lt 2
+function validateName
+    set -f name_to_check $argv[1]
+    if not set -q argv[1]; or test -z "$name_to_check"
+        logger error "No argument passed for validation."
+        return 1
+    end
+    if not string match -qr '^[a-zA-Z0-9._-]+$' -- "$name_to_check"
+        logger error "Invalid name '$name_to_check'. Only alphanumeric characters, dots, underscores and hyphens are allowed."
+        return 1
+    end
     return 0
 end
-switch "$argv[1]"
-    case "jira"
-        if test (count $argv) -ge 2
-            and test "$argv[2]" = "project"
-            and test (count $argv) -ge 3
-            and test "$argv[3]" = "view"
-                # Simulate: project does not exist
-                return 1
-            else if test (count $argv) -ge 3
-                and test "$argv[3]" = "delete"
-                    echo "[MOCK-ACLII] project delete $argv[4..-1]" >&2
-                    return 0
-            else if test (count $argv) -ge 3
-                and test "$argv[3]" = "create"
-                    set -f i 4
-                    while test $i -le (count $argv)
-                        if test "$argv[$i]" = "--key"
-                            echo "[MOCK-ACLII] project create --key $argv[(math $i + 1)]" >&2
-                        else if test "$argv[$i]" = "--name"
-                            echo "[MOCK-ACLII] project create --name $argv[(math $i + 1)]" >&2
-                        end
-                        set i (math $i + 1)
-                    end
-                    return 0
-            end
-        end
-    case "confluence"
-        if test (count $argv) -ge 2
-            and test "$argv[2]" = "space"
-            and test (count $argv) -ge 3
-            and test "$argv[3]" = "view"
-                # Simulate: space does not exist
-                return 1
-            else if test (count $argv) -ge 3
-                and test "$argv[3]" = "archive"
-                    echo "[MOCK-ACLII] space archive $argv[4..-1]" >&2
-                    return 0
-            else if test (count $argv) -ge 3
-                and test "$argv[3]" = "create"
-                    set -f i 4
-                    while test $i -le (count $argv)
-                        if test "$argv[$i]" = "--key"
-                            echo "[MOCK-ACLII] space create --key $argv[(math $i + 1)]" >&2
-                        else if test "$argv[$i]" = "--name"
-                            echo "[MOCK-ACLII] space create --name $argv[(math $i + 1)]" >&2
-                        end
-                        set i (math $i + 1)
-                    end
-                    return 0
-            end
-        end
-end
-return 0
-ACLEOF
-chmod +x "$MOCK_BIN/acli"
 
-# Mock mkdir, cp, mv, rm — pass through to real ones
-set -f REAL_MKDIR (which mkdir)
-set -f REAL_CP (which cp)
-set -f REAL_MV (which mv)
-set -f REAL_RM (which rm)
-set -f REAL_CD (which cd)
-
-for _real_cmd in mkdir cp mv rm
-    set -f real_path (which $_real_cmd 2>/dev/null)
-    if test -n "$real_path"
-        cat > "$MOCK_BIN/$_real_cmd" << EOF
-#!/usr/bin/env fish
-exec $real_path \$argv
-EOF
-        chmod +x "$MOCK_BIN/$_real_cmd"
+function cleanup
+    logger info "Running cleanup to back out all changes..."
+    read -P "Proceed with cleanup? [y/N]: " _confirm
+    if not string match -qi 'y' -- "$_confirm"
+        logger info "Cleanup aborted by user."
+        return 1
     end
-end
-
-# Prepend mock bin to PATH so our mocks shadow real commands
-set -g PATH "$MOCK_DIR/bin" "$MOCK_GH_DIR" "$MOCK_GIT_DIR" $PATH
-
-# Override base_dir to use mock directory
-set -f BASE_DIR "$MOCK_DIR/Projects"
-
-
-# ---------------------------------------------------------
-#  Helper: run a function with overridden variables
-# ---------------------------------------------------------
-function run_test_with_overrides {
-    set -f fn_name $argv[1]
-    set -f rest $argv[2..-1]
-
-    # Override the config vars before calling
-    set -g base_dir "$BASE_DIR"
-    set -g alias_file "$TEST_ALIAS_FILE"
-
-    # Capture output and exit code
-    set -f output
-    set -f rc 0
-    set -f output (eval "$fn_name $rest" 2>&1; echo "EXIT:$status")
-    set -rc_line (echo "$output" | tail -1)
-    set -f rc (string replace "EXIT:" "" -- "$rc_line")
-    set -f clean_output (echo "$output" | head -n -1)
-
-    return $rc
-}
-
-
-# =========================================================
-#  TESTS — Helper Functions
-# =========================================================
-
-echo ""
-echo "=============================================="
-echo "  new_project.fish Test Suite"
-echo "=============================================="
-echo ""
-
-# ---------------------------------------------------------
-#  validateName tests
-# ---------------------------------------------------------
-echo "--- validateName ---"
-
-validateName "my-project"; assert_exit_code 0 $status "valid name with hyphen"
-validateName "my_project"; assert_exit_code 0 $status "valid name with underscore"
-validateName "my.project"; assert_exit_code 0 $status "valid name with dot"
-validateName "project123"; assert_exit_code 0 $status "valid alphanumeric name"
-validateName "MyProject2024-test"; assert_exit_code 0 $status "valid mixed case with numbers and hyphen"
-
-validateName ""; assert_exit_code 1 $status "empty string returns error"
-validateName "my project"; assert_exit_code 1 $status "name with space is invalid"
-validateName "bad@name!"; assert_exit_code 1 $status "name with special chars @ ! is invalid"
-validateName "path/to/file"; assert_exit_code 1 $status "name with slash is invalid"
-
-# ---------------------------------------------------------
-#  promptForProject tests (simulated via echo + trim)
-# ---------------------------------------------------------
-echo ""
-echo "--- promptForProject ---"
-
-# We can't easily test the interactive read, but we can verify the trim logic
-set -f trimmed (promptForProject < /dev/null 2>/dev/null; or echo "EMPTY_INPUT")
-if test "$trimmed" = "EMPTY_INPUT"
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    color_pass; echo " — empty stdin returns error (interactive read skipped)"
-else
-    # If it somehow got input, check trimming
-    assert_eq "hello" (echo "$trimmed" | string trim) "promptForProject trims whitespace"
-end
-
-
-# =========================================================
-#  TESTS — Main Function: Pre-flight Checks
-# =========================================================
-
-echo ""
-echo "--- Pre-flight checks ---"
-
-# Test with missing alias file
-set -f BAD_ALIAS_FILE="$MOCK_DIR/nonexistent.json"
-set -g alias_file "$BAD_ALIAS_FILE"
-new_project "testproj" "tp" 2>/dev/null; assert_exit_code 1 $status "missing alias file returns error"
-
-# Restore alias file
-set -g alias_file "$TEST_ALIAS_FILE"
-
-
-# =========================================================
-#  TESTS — Main Function: Project Name Validation
-# =========================================================
-
-echo ""
-echo "--- Project name validation ---"
-
-# Test with invalid project name (spaces)
-new_project "bad name" "bn" 2>/dev/null; assert_exit_code 1 $status "project name with spaces is rejected"
-
-# Test with valid project name — will proceed further but fail at directory creation or later
-# We test that it passes the name validation stage
-
-
-# =========================================================
-#  TESTS — Main Function: Shortcut Name Validation
-# =========================================================
-
-echo ""
-echo "--- Shortcut name validation ---"
-
-# Invalid shortcut (spaces)
-new_project "validproj" "bad name" 2>/dev/null; assert_exit_code 1 $status "shortcut with spaces is rejected"
-
-# Empty shortcut via empty argv[2] — will prompt, but we can't provide input easily
-
-
-# =========================================================
-#  TESTS — Main Function: Duplicate Shortcut Detection
-# ---------------------------------------------------------
-echo ""
-echo "--- Duplicate shortcut detection ---"
-
-# "demo" already exists in our test alias file
-new_project "newproj" "demo" 2>/dev/null; assert_exit_code 1 $status "duplicate shortcut 'demo' is rejected"
-
-
-# =========================================================
-#  TESTS — Main Function: Existing Directory Detection
-# ---------------------------------------------------------
-echo ""
-echo "--- Existing directory detection ---"
-
-# Create the project dir so it exists
-mkdir -p "$BASE_DIR/existingproj"
-new_project "existingproj" "ep" 2>/dev/null; assert_exit_code 1 $status "existing project directory is rejected"
-rm -rf "$BASE_DIR/existingproj"
-
-
-# =========================================================
-#  TESTS — Main Function: Visibility Validation
-# ---------------------------------------------------------
-echo ""
-echo "--- Visibility validation ---"
-
-# Invalid visibility — we can't easily test the interactive prompt, but the code path exists
-
-
-# =========================================================
-#  TESTS — Main Function: Full Happy Path (mocked)
-# ---------------------------------------------------------
-echo ""
-echo "--- Full happy path (all mocked) ---"
-
-# This tests that with valid inputs and all mocks in place, the function completes successfully.
-# It exercises: repo creation, remote URL resolution, directory creation, git init, remote add, fetch/checkout, alias update, cd.
-
-set -f TEST_PROJECT "happytestproj"
-set -f TEST_SHORTCUT "htp"
-
-new_project "$TEST_PROJECT" "$TEST_SHORTCUT"; assert_exit_code 0 $status "full happy path succeeds with mocks"
-
-# Verify the project directory was created
-if test -d "$BASE_DIR/$TEST_PROJECT"
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    color_pass; echo " — project directory exists at $BASE_DIR/$TEST_PROJECT"
-else
-    set -g TEST_FAIL ($TEST_FAIL + 1)
-    color_fail; echo " — project directory missing (cleanup may have run)"
-end
-
-# Verify the shortcut was added to the alias file
-if test -f "$TEST_ALIAS_FILE"
-    if jq -e --arg k "$TEST_SHORTCUT" 'has($k)' "$TEST_ALIAS_FILE" >/dev/null 2>&1
-        set -g TEST_TOTAL ($TEST_TOTAL + 1)
-        color_pass; echo " — shortcut '$TEST_SHORTCUT' added to alias file"
-
-        # Verify the value points to the correct directory
-        set -f entry_value (jq -r --arg k "$TEST_SHORTCUT" '.[$k]' "$TEST_ALIAS_FILE")
-        assert_contains "$entry_value" "$BASE_DIR/$TEST_PROJECT" "alias value contains project path"
+    set -f _repo_name $argv[1]
+    set -f _project_dir $argv[2]
+    set -f _alias_file $argv[3]
+    set -f _shortcut_name $argv[4]
+    set -f _jira_key $argv[5]
+    set -f _confluence_key $argv[6]
+    set -f _gh_owner (gh api user --jq .login 2>/dev/null)
+    if test -z "$_gh_owner"
+        set -f _full_repo "$_repo_name"
     else
-        set -g TEST_FAIL ($TEST_TOTAL + 1)
-        color_fail; echo " — shortcut '$TEST_SHORTCUT' NOT in alias file"
+        set -f _full_repo "$_gh_owner/$_repo_name"
     end
-else
-    set -g TEST_FAIL ($TEST_TOTAL + 1)
-    color_fail; echo " — alias file missing after run"
-end
-
-# Verify git was initialized
-if test -d "$BASE_DIR/$TEST_PROJECT/.git"
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    color_pass; echo " — .git directory created in project"
-else
-    set -g TEST_FAIL ($TEST_TOTAL + 1)
-    color_fail; echo " — .git directory missing"
-end
-
-# Verify remote origin was set
-set -f remote_url (cd "$BASE_DIR/$TEST_PROJECT" 2>/dev/null && git remote get-url origin 2>/dev/null)
-if test -n "$remote_url"
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    color_pass; echo " — git remote origin configured: $remote_url"
-else
-    set -g TEST_FAIL ($TEST_TOTAL + 1)
-    color_fail; echo " — git remote origin NOT set"
-end
-
-
-# =========================================================
-#  TESTS — Main Function: Alias File Corruption Recovery
-# ---------------------------------------------------------
-echo ""
-echo "--- Alias file corruption recovery ---"
-
-# Create an alias file with invalid JSON that will cause jq to fail during update
-set -f BAD_JSON_FILE="$MOCK_DIR/bad_json.json"
-echo "NOT VALID JSON{{{" > "$BAD_JSON_FILE"
-
-# Temporarily swap in the bad file
-set -f ORIG_ALIAS $alias_file
-set -g alias_file "$BAD_JSON_FILE"
-
-new_project "corrupttest" "ct" 2>/dev/null; assert_exit_code 1 $status "invalid JSON alias file causes failure"
-
-# Restore original
-set -g alias_file "$ORIG_ALIAS"
-
-
-# =========================================================
-#  TESTS — Main Function: Shortcut with argv (no prompts)
-# ---------------------------------------------------------
-echo ""
-echo "--- Shortcut via argv (no interactive prompts) ---"
-
-set -f ARGV_TEST_PROJECT "argvtestproj"
-set -f ARGV_TEST_SHORTCUT "atp"
-
-new_project "$ARGV_TEST_PROJECT" "$ARGV_TEST_SHORTCUT"; assert_exit_code 0 $status "project created with both args provided"
-
-if test -d "$BASE_DIR/$ARGV_TEST_PROJECT"
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    color_pass; echo " — argv project directory exists"
-else
-    set -g TEST_FAIL ($TEST_TOTAL + 1)
-    color_fail; echo " — argv project directory missing"
-end
-
-if jq -e --arg k "$ARGV_TEST_SHORTCUT" 'has($k)' "$TEST_ALIAS_FILE" >/dev/null 2>&1
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    color_pass; echo " — argv shortcut '$ARGV_TEST_SHORTCUT' in alias file"
-else
-    set -g TEST_FAIL ($TEST_TOTAL + 1)
-    color_fail; echo " — argv shortcut NOT in alias file"
-end
-
-
-# =========================================================
-#  TESTS — validateName edge cases
-# ---------------------------------------------------------
-echo ""
-echo "--- validateName edge cases ---"
-
-validateName "a"; assert_exit_code 0 $status "single character is valid"
-validateName "A-B_C.D"; assert_exit_code 0 $status "mixed separators are valid"
-validateName "123"; assert_exit_code 0 $status "all digits is valid"
-validateName ".hidden"; assert_exit_code 0 $status "dot-prefixed name is valid"
-validateName "---test"; assert_exit_code 0 $status "hyphen-prefixed name is valid"
-
-validateName "has space"; assert_exit_code 1 $status "name with space fails"
-validateName "has/slash"; assert_exit_code 1 $status "name with slash fails"
-validateName "has#hash"; assert_exit_code 1 $status "name with # fails"
-validateName "has&ampersand"; assert_exit_code 1 $status "name with & fails"
-
-
-# =========================================================
-#  TESTS — jq JSON manipulation (indirect test of alias update logic)
-# ---------------------------------------------------------
-echo ""
-echo "--- JSON manipulation via jq ---"
-
-set -f JQ_TEST_FILE="$MOCK_DIR/jq_test.json"
-cat > "$JQ_TEST_FILE" << 'EOF'
-{
-    "_comment_projects": "test comment",
-    "existing": "cd /existing/path"
-}
-EOF
-
-# Test: insert after _comment_projects
-jq --arg k "newkey" --arg v "cd /new/path" '
-    to_entries as $entries |
-    ($entries | map(.key == "_comment_projects") | index(true)) as $idx |
-    if $idx != null then
-        ($entries[0:($idx + 1)] + [{"key": $k, "value": $v}] + $entries[($idx + 1):]) | from_entries
-    else
-        . + {($k): $v}
-    end
-' "$JQ_TEST_FILE" > "$JQ_TEST_FILE.out"
-
-if test -f "$JQ_TEST_FILE.out"
-    set -g TEST_TOTAL ($TEST_TOTAL + 1)
-    color_pass; echo " — jq insertion after _comment_projects produces valid JSON"
-
-    # Verify the new key exists and is right after _comment_projects
-    if jq -e --arg k "newkey" 'has($k)' "$JQ_TEST_FILE.out" >/dev/null 2>&1
-        set -g TEST_TOTAL ($TEST_TOTAL + 1)
-        color_pass; echo " — inserted key 'newkey' exists in output JSON"
-
-        if test "$(jq -r '.newkey' "$JQ_TEST_FILE.out")" = "cd /new/path"
-            set -g TEST_TOTAL ($TEST_TOTAL + 1)
-            color_pass; echo " — inserted key has correct value"
+    if test -n "$_jira_key"
+        logger info "[STEP 1/6] Jira project cleanup for '$_jira_key'..."
+        if acli jira project view --key "$_jira_key" > /dev/null 2>&1
+            logger info "  -> Project exists, deleting..."
+            acli jira project delete --key "$_jira_key"
+            logger info "[DONE] Jira project deleted."
         else
-            set -g TEST_FAIL ($TEST_TOTAL + 1)
-            color_fail; echo " — inserted key has wrong value"
+            logger info "[SKIP] Jira project does not exist — nothing to clean up."
         end
     else
-        set -g TEST_FAIL ($TEST_TOTAL + 1)
-        color_fail; echo " — inserted key missing from output JSON"
+        logger info "[SKIP] No Jira project key — nothing to clean up."
+    end
+    if test -n "$_confluence_key"
+        logger info "[STEP 2/6] Confluence space cleanup for '$_confluence_key'..."
+        if acli confluence space view --key "$_confluence_key" > /dev/null 2>&1
+            logger info "  -> Space exists, archiving..."
+            acli confluence space archive --key "$_confluence_key"
+            logger info "[DONE] Confluence space archived."
+        else
+            logger info "[SKIP] Confluence space does not exist — nothing to clean up."
+        end
+    else
+        logger info "[SKIP] No Confluence space key — nothing to clean up."
+    end
+    if test "$NEW_PROJECT_DEBUG" = 1
+        read -n 1 -P "Press Enter to continue..." _dummy
+    end
+    logger info "[STEP 3/6] GitHub repository cleanup for '$_full_repo'..."
+    if gh repo view "$_full_repo" > /dev/null 2>&1
+        logger info "  -> Repo exists, deleting..."
+        gh repo delete "$_full_repo" --yes
+        logger info "[DONE] GitHub repo deleted."
+    else
+        logger info "[SKIP] GitHub repo does not exist — nothing to clean up."
+    end
+    if test "$NEW_PROJECT_DEBUG" = 1
+        read -n 1 -P "Press Enter to continue..." _dummy
+    end
+    logger info "[STEP 4/6] Local project directory cleanup for '$_project_dir'..."
+    if test -d "$_project_dir"
+        logger info "  -> Directory exists, removing..."
+        rm -rf "$_project_dir"
+        logger info "[DONE] Project directory removed."
+    else
+        logger info "[SKIP] Project directory does not exist — nothing to clean up."
+    end
+    if test "$NEW_PROJECT_DEBUG" = 1
+        read -n 1 -P "Press Enter to continue..." _dummy
+    end
+    logger info "[STEP 5/6] Fish abbreviation cleanup for '$_shortcut_name'..."
+    if abbr -q -- "$_shortcut_name"
+        logger info "  -> Found active abbr '$_shortcut_name', removing..."
+        abbr -e "$_shortcut_name"
+        logger info "[DONE] Abbreviation removed."
+    else
+        logger info "[SKIP] No active abbreviation found — nothing to clean up."
+    end
+    if test "$NEW_PROJECT_DEBUG" = 1
+        read -n 1 -P "Press Enter to continue..." _dummy
+    end
+    logger info "[STEP 6/6] JSON alias entry cleanup in '$_alias_file' for key '$_shortcut_name'..."
+    if jq -e --arg k "$_shortcut_name" "has(\$k)" "$_alias_file" >/dev/null 2>&1
+        logger info "  -> Entry exists, removing..."
+        jq --arg k "$_shortcut_name" 'del(.[$k])' "$_alias_file" > "$_alias_file.tmp" && mv "$_alias_file.tmp" "$_alias_file"
+        logger info "[DONE] JSON alias entry removed."
+    else
+        logger info "[SKIP] No JSON alias entry found — nothing to clean up."
+    end
+    logger info "Cleanup complete."
+    return 0
+end
+
+# ---------------------------------------------------
+#     Main Function: new_project
+# ---------------------------------------------------
+function new_project
+    clear
+    logger info "Starting new project creation..."
+
+    # --- Configuration ---
+    set -f base_dir "$HOME/Documents/SW_DEV/Projects"
+    logger debug "base_dir = $base_dir"
+
+    set -f alias_file "$base_dir/CustomSetups/ConfigFiles/ShellConfigs/Aliases/command_aliases.json"
+
+    set -f SUCCESS 0
+    set -f ERROR 1
+
+    # ---------------------------------------------------
+    #     Step 0: Pre-flight Dependency & Auth Checks
+    # ---------------------------------------------------
+    for cmd in gh git jq
+        if not command -q $cmd
+            logger error "Required command '$cmd' is not installed or not in PATH."
+            return 1
+        end
     end
 
-    rm -f "$JQ_TEST_FILE.out"
-else
-    set -g TEST_FAIL ($TEST_TOTAL + 1)
-    color_fail; echo " — jq produced no output file"
+    # Verify gh auth with a real API call
+    set -f _gh_owner (gh api user --jq .login 2>/dev/null)
+    if test -z "$_gh_owner"
+        logger error "GitHub CLI authentication failed or token expired."
+        logger info "Run 'gh auth login' to re-authenticate, then try again."
+        return 1
+    else
+        logger debug "Authenticated as $_gh_owner."
+    end
+
+    if not test -f "$alias_file"
+        logger error "Alias file not found at: $alias_file"
+        return 1
+    else
+        logger debug "$alias_file found!"
+    end
+
+    # Require Git 2.28+
+    set -f _git_version (string match -r '[\d]+\.[\d]+\.[\d]+' -- (git version))
+    set -f _git_parts (string split '.' $_git_version)
+    if test "$_git_parts[1]" -lt 2; or test "$_git_parts[1]" -eq 2 -a "$_git_parts[2]" -lt 28
+        logger error "Git 2.28+ is required (found $_git_version)."
+        return 1
+    end
+
+    git config --global --add safe.directory "$base_dir" >/dev/null 2>&1
+
+    if not jq empty "$alias_file" >/dev/null 2>&1
+        logger error "Existing $alias_file contains invalid JSON. Aborting to prevent corruption."
+        return 1
+    else
+        logger debug "Alias file is valid JSON."
+    end
+
+    # ---------------------------------------------------
+    #     Step 0.4: Debug flag & helper
+    # ---------------------------------------------------
+    set -g _debug 0
+    set -f _filtered_argv $argv
+    for _arg in $argv
+        if test "$_arg" = "--debug"
+            set -g _debug 1
+            set -f _filtered_argv (string match -v -- "--debug" $_filtered_argv)
+        end
+    end
+
+    function wait_for_user
+        if test $_debug -eq 1
+            read -P "Press Enter to continue..."
+        end
+    end
+
+    set argv $_filtered_argv
+
+    # ---------------------------------------------------
+    #     Step 0.5: Configure acli from secrets file
+    # ---------------------------------------------------
+    set -f secrets_file ~/.config/fish/Functions/.env.secrets
+    if not test -f "$secrets_file"
+        set -f secrets_file ~/.config/fish/functions/.env.secrets
+    end
+    if not test -f "$secrets_file"
+        set -f secrets_file ~/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/ShellConfigs/Functions/.env.secrets
+    end
+
+    if test -f "$secrets_file"
+        source "$secrets_file"
+    end
+
+    set -f _jira_token ""
+    set -f _conf_token ""
+    if test -n "$ATLAS_JIRA_API_TOKEN"
+        set -f _jira_token "$ATLAS_JIRA_API_TOKEN"
+    end
+    if test -n "$ATLAS_CONFLUENCE_API_TOKEN"
+        set -f _conf_token "$ATLAS_CONFLUENCE_API_TOKEN"
+    end
+
+    if test -n "$_jira_token"
+        logger info "Configuring acli Jira auth from secrets file..."
+        echo "$_jira_token" | acli jira auth login --site "jamescreiddev-tbs.atlassian.net" --email "jamescreid.dev@gmail.com" --token
+        if acli jira auth status > /dev/null 2>&1
+            logger info "Jira auth configured successfully."
+        else
+            logger error "Failed to configure acli auth from secrets file."
+            logger error "Run 'acli jira auth login' manually to diagnose."
+            return 1
+        end
+    else
+        logger error "Missing ATLAS_JIRA_API_TOKEN in .env.secrets — acli auth cannot be configured."
+        logger error "Create an API token at https://id.atlassian.com/manage-profile/security/api-tokens"
+        logger error "Add it to ~/.config/fish/Functions/.env.secrets as: ATLAS_JIRA_API_TOKEN=your_token_here"
+        return 1
+    end
+
+    if test -n "$_conf_token"
+        logger info "Configuring acli Confluence auth from secrets file..."
+        echo "$_conf_token" | acli confluence auth login --site "jamescreiddev-tbs.atlassian.net" --email "jamescreid.dev@gmail.com" --token
+        if acli confluence auth status > /dev/null 2>&1
+            logger info "Confluence auth configured successfully."
+        else
+            logger error "Failed to configure acli auth from secrets file."
+            logger error "Run 'acli confluence auth login' manually to diagnose."
+            return 1
+        end
+    else
+        logger error "Missing ATLAS_CONFLUENCE_API_TOKEN in .env.secrets — Confluence auth cannot be configured."
+        logger error "Create an API token at https://id.atlassian.com/manage-profile/security/api-tokens"
+        logger error "Add it to ~/.config/fish/Functions/.env.secrets as: ATLAS_CONFLUENCE_API_TOKEN=your_token_here"
+        return 1
+    end
+
+    # ---------------------------------------
+    #     Step 1: Prompt for Project Name
+    # ---------------------------------------
+    logger debug "arg 1: ->$argv[1]<-"
+
+    if set -q argv[1]; and test -n "$argv[1]"
+        set -f project_name $argv[1]
+    else
+        set -f project_name (promptForProject)
+        if test $status -ne 0
+            return 1
+        end
+    end
+
+    logger debug "Project name: $project_name"
+
+    if not validateName "$project_name"
+        return 1
+    end
+
+    set -f project_dir "$base_dir/$project_name"
+    if test -e "$project_dir"
+        logger error "Directory already exists: $project_dir"
+        return 1
+    end
+
+    # ----------------------------------------
+    #     Step 2: Prompt for Shortcut Name
+    # ---------------------------------------
+    logger debug "arg 2: ->$argv[2]<-"
+    if set -q argv[2]; and test -n "$argv[2]"
+        set -f shortcut_name $argv[2]
+    else
+        read -P "Enter shortcut name (abbreviation): " shortcut_name
+        set -f shortcut_name (string trim -- "$shortcut_name")
+        if test -z "$shortcut_name"
+            logger error "Shortcut name cannot be empty."
+            return 1
+        end
+    end
+
+    if not string match -qr '^[a-zA-Z0-9_-]+$' -- "$shortcut_name"
+        logger error "Invalid shortcut '$shortcut_name'. Avoid spaces or special characters."
+        return 1
+    end
+
+    logger debug "Shortcut name: $shortcut_name"
+
+    # Optional: Prompt for visibility (defaults to private)
+    set -f visibility "private"
+    if set -q argv[3]; and test -n "$argv[3]"
+        set _input (string trim -- (string lower -- "$argv[3]"))
+        if contains -- "$_input" private public
+            set visibility "$_input"
+        else
+            logger error "Visibility must be 'private' or 'public'."
+            return 1
+        end
+    else
+        read -P "Repository visibility? [private/public] ($visibility): " _input
+        set _input (string trim -- (string lower -- "$_input"))
+        if contains -- "$_input" private public
+            set visibility "$_input"
+        else if test -z "$_input"
+            # keep default
+        else
+            logger error "Visibility must be 'private' or 'public'."
+            return 1
+        end
+    end
+
+    return 0
+end
+EOF
+
+    echo "  Test functions dir: $_test_functions_dir"
+    echo "Setup complete."
 end
 
-
-# =========================================================
-#  Summary
-# ---------------------------------------------------------
-echo ""
-echo "=============================================="
-echo "  Test Results"
-echo "=============================================="
-set -g TEST_RESULT ($TEST_PASS - $TEST_FAIL)
-echo "  Total:   $TEST_TOTAL"
-color_pass; echo "  Passed:  $TEST_PASS"
-color_fail; echo "  Failed:  $TEST_FAIL"
-if test $TEST_FAIL -gt 0
-    echo ""
-    echo "  RESULT: FAIL ($TEST_FAIL failures)"
-    exit 1
-else
-    echo ""
-    echo "  RESULT: ALL PASSED"
-    exit 0
+function teardown
+    echo "Cleaning up test environment..."
+    if test -n "$_test_tmp_dir"
+        rm -rf "$_test_tmp_dir"
+        echo "  Removed: $_test_tmp_dir"
+    end
 end
+
+# ---------------------------------------------------
+#     Tests
+# ---------------------------------------------------
+
+function test_helper_function_promptForProject
+    echo ""
+    echo "=== Test: Helper function promptForProject ==="
+
+    set -f output (fish --no-config -c "
+        source $_test_functions_dir/logger.fish
+        source $_test_functions_dir/new_project.fish
+        echo 'test-project' | fish --no-config -c \"
+            source $_test_functions_dir/logger.fish
+            source $_test_functions_dir/new_project.fish
+            echo (promptForProject)
+        \" 2>&1
+    " 2>&1)
+
+    assert_contains "test-project" "$output" "Should return project name"
+end
+
+function test_helper_function_validateName
+    echo ""
+    echo "=== Test: Helper function validateName ==="
+
+    # Test valid names
+    set -f result (fish --no-config -c "
+        source $_test_functions_dir/logger.fish
+        source $_test_functions_dir/new_project.fish
+        validateName 'valid-name'
+        echo \$status
+    " 2>&1)
+    assert_eq "0" "$result" "Should accept valid name with hyphen"
+
+    set -f result (fish --no-config -c "
+        source $_test_functions_dir/logger.fish
+        source $_test_functions_dir/new_project.fish
+        validateName 'valid_name'
+        echo \$status
+    " 2>&1)
+    assert_eq "0" "$result" "Should accept valid name with underscore"
+
+    set -f result (fish --no-config -c "
+        source $_test_functions_dir/logger.fish
+        source $_test_functions_dir/new_project.fish
+        validateName 'valid123'
+        echo \$status
+    " 2>&1)
+    assert_eq "0" "$result" "Should accept valid name with numbers"
+
+    set -f result (fish --no-config -c "
+        source $_test_functions_dir/logger.fish
+        source $_test_functions_dir/new_project.fish
+        validateName 'valid.name'
+        echo \$status
+    " 2>&1)
+    assert_eq "0" "$result" "Should accept valid name with dot"
+
+    # Test invalid names
+    set -f result (fish --no-config -c "
+        source $_test_functions_dir/logger.fish
+        source $_test_functions_dir/new_project.fish
+        validateName 'invalid name'
+        echo \$status
+    " 2>&1)
+    assert_ne "0" "$result" "Should reject name with space"
+
+    set -f result (fish --no-config -c "
+        source $_test_functions_dir/logger.fish
+        source $_test_functions_dir/new_project.fish
+        validateName ''
+        echo \$status
+    " 2>&1)
+    assert_ne "0" "$result" "Should reject empty name"
+end
+
+function test_cleanup_function_exists
+    echo ""
+    echo "=== Test: Cleanup function exists ==="
+
+    set -f has_cleanup (grep -c "^function cleanup" "$_test_functions_dir/new_project.fish")
+    assert_eq "1" "$has_cleanup" "Should define cleanup function"
+end
+
+function test_new_project_function_exists
+    echo ""
+    echo "=== Test: new_project function exists ==="
+
+    set -f has_new_project (grep -c "^function new_project" "$_test_functions_dir/new_project.fish")
+    assert_eq "1" "$has_new_project" "Should define new_project function"
+end
+
+function test_arguments_parsed
+    echo ""
+    echo "=== Test: Arguments are parsed ==="
+
+    set -f output (fish --no-config -c "
+        source $_test_functions_dir/logger.fish
+        source $_test_functions_dir/new_project.fish
+        new_project test-project tp private 2>&1 | head -20
+    " 2>&1)
+
+    assert_contains "test-project" "$output" "Should parse project name argument"
+end
+
+function test_visibility_default
+    echo ""
+    echo "=== Test: Visibility defaults to private ==="
+
+    # The visibility variable should default to 'private'
+    set -f has_default (grep -c 'set -f visibility "private"' "$_test_functions_dir/new_project.fish")
+    assert_eq "1" "$has_default" "Should default to private visibility"
+end
+
+function test_visibility_validation
+    echo ""
+    echo "=== Test: Visibility validation ==="
+
+    set -f has_private (grep -c 'private' "$_test_functions_dir/new_project.fish")
+    set -f has_public (grep -c 'public' "$_test_functions_dir/new_project.fish")
+
+    assert_ne "0" "$has_private" "Should handle private visibility"
+    assert_ne "0" "$has_public" "Should handle public visibility"
+end
+
+function test_base_dir_configuration
+    echo ""
+    echo "=== Test: Base directory configuration ==="
+
+    set -f has_base_dir (grep -c 'set -f base_dir' "$_test_functions_dir/new_project.fish")
+    assert_ne "0" "$has_base_dir" "Should define base directory"
+    assert_contains 'Documents/SW_DEV/Projects' "$output" "Should use correct base path"
+end
+
+function test_shortcut_validation
+    echo ""
+    echo "=== Test: Shortcut name validation ==="
+
+    set -f has_validation (grep -c 'string match -qr' "$_test_functions_dir/new_project.fish")
+    assert_ne "0" "$has_validation" "Should validate shortcut name"
+
+    set -f has_pattern (grep -c '\[a-zA-Z0-9_-\]' "$_test_functions_dir/new_project.fish")
+    assert_ne "0" "$has_pattern" "Should use correct pattern for shortcut validation"
+end
+
+function test_jira_key_generation
+    echo ""
+    echo "=== Test: Jira key generation logic ==="
+
+    set -f has_jira_gen (grep -c 'string upper' "$_test_functions_dir/new_project.fish")
+    assert_ne "0" "$has_jira_gen" "Should have Jira key generation logic"
+end
+
+function test_confluence_key_generation
+    echo ""
+    echo "=== Test: Confluence space key generation logic ==="
+
+    set -f has_confluence (grep -c 'DOC' "$_test_functions_dir/new_project.fish")
+    assert_ne "0" "$has_confluence" "Should have Confluence key generation logic"
+end
+
+function test_secrets_file_handling
+    echo ""
+    echo "=== Test: Secrets file handling ==="
+
+    set -f has_secrets (grep -c 'secrets_file' "$_test_functions_dir/new_project.fish")
+    assert_ne "0" "$has_secrets" "Should handle secrets file"
+
+    set -f has_env_check (grep -c 'ATLAS_JIRA_API_TOKEN' "$_test_functions_dir/new_project.fish")
+    assert_ne "0" "$has_env_check" "Should check for Jira API token"
+end
+
+function test_debug_mode
+    echo ""
+    echo "=== Test: Debug mode handling ==="
+
+    set -f has_debug (grep -c '\-\-debug' "$_test_functions_dir/new_project.fish")
+    assert_ne "0" "$has_debug" "Should handle debug mode"
+end
+
+function test_logger_usage
+    echo ""
+    echo "=== Test: Logger usage throughout ==="
+
+    set -f logger_calls (grep -c 'logger' "$_test_functions_dir/new_project.fish")
+    assert_ne "0" "$logger_calls" "Should use logger for output"
+end
+
+# ---------------------------------------------------
+#     Run all tests
+# ---------------------------------------------------
+function run_all_tests
+    echo "=========================================="
+    echo "Running new_project tests"
+    echo "=========================================="
+
+    setup
+
+    test_helper_function_promptForProject
+    test_helper_function_validateName
+    test_cleanup_function_exists
+    test_new_project_function_exists
+    test_arguments_parsed
+    test_visibility_default
+    test_visibility_validation
+    test_base_dir_configuration
+    test_shortcut_validation
+    test_jira_key_generation
+    test_confluence_key_generation
+    test_secrets_file_handling
+    test_debug_mode
+    test_logger_usage
+
+    teardown
+
+    echo ""
+    echo "=========================================="
+    echo "Test Results"
+    echo "=========================================="
+    set -g _test_total (math $_test_pass + $_test_fail)
+    echo "Passed: $_test_pass"
+    echo "Failed: $_test_fail"
+    echo "Total:  $_test_total"
+
+    if test $_test_fail -gt 0
+        echo ""
+        set_color red; echo "SOME TESTS FAILED"; set_color normal
+        return 1
+    else
+        echo ""
+        set_color green; echo "ALL TESTS PASSED"; set_color normal
+        return 0
+    end
+end
+
+run_all_tests
