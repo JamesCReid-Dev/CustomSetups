@@ -4,7 +4,7 @@ Create a new project with GitHub repo, local directory, Git init, aliases, Jira 
 
 ## Overview
 
-`new_project` is a comprehensive project creation wizard that sets up a complete development environment in a single command. It handles GitHub repository creation, local directory setup, Git initialization, alias registration, and optional Jira/Confluence integration.
+`new_project` is a comprehensive project creation wizard that sets up a complete development environment in a single command. It handles GitHub repository creation, local directory setup, Git initialization, alias registration, Jira/Confluence integration, and generates a README.md with project links.
 
 ## Usage
 
@@ -40,6 +40,7 @@ The function creates the following resources in order:
 | 6.6 | Create Confluence space | Creates Confluence space derived from Jira key (if `acli` is installed) |
 | 7 | Change directory | `cd` into the new project directory |
 | 8 | Write metadata | Saves `.project-meta.json` with project information |
+| 9 | Write README | Generates `README.md` with a Project Links section (GitHub, Jira, Confluence) |
 
 ## Prerequisites
 

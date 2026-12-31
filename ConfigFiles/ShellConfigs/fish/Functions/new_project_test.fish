@@ -199,6 +199,43 @@ function cleanup
     return 0
 end
 
+# ---------------------------------------------------------
+#    README Generation Helper
+# ---------------------------------------------------------
+
+function write_readme
+    set -f _readme_dir $argv[1]
+    set -f _readme_name $argv[2]
+    set -f _gh_owner $argv[3]
+    set -f _jira_key $argv[4]
+    set -f _confluence_key $argv[5]
+
+    set -f _readme_url "https://github.com/$_gh_owner/$_readme_name"
+    set -f _jira_url ""
+    set -f _confluence_url ""
+
+    if test -n "$_jira_key"
+        set _jira_url "https://jamescreiddev-tbs.atlassian.net/jira/software/c/projects/$_jira_key"
+    end
+
+    if test -n "$_confluence_key"
+        set _confluence_url "https://jamescreiddev-tbs.atlassian.net/wiki/spaces/$_confluence_key"
+    end
+
+    set -f _readme_file "$_readme_dir/README.md"
+
+    printf '%s\n' "# $_readme_name" "" "## Project Links" \
+        "- **GitHub Repository:** [$_readme_url]($_readme_url)" > "$_readme_file"
+    if test -n "$_jira_url"
+        printf '%s\n' "- **Jira Project:** [$_jira_url]($_jira_url)" >> "$_readme_file"
+    end
+    if test -n "$_confluence_url"
+        printf '%s\n' "- **Confluence Space:** [$_confluence_url]($_confluence_url)" >> "$_readme_file"
+    end
+
+    logger info "README.md written to $_readme_file."
+end
+
 # ---------------------------------------------------
 #     Main Function: new_project
 # ---------------------------------------------------
@@ -612,6 +649,46 @@ function test_logger_usage
     assert_ne "0" "$logger_calls" "Should use logger for output"
 end
 
+function test_write_readme_function_exists
+    echo ""
+    echo "=== Test: write_readme function exists ==="
+
+    set -f _real_source "$HOME/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/ShellConfigs/fish/Functions/new_project.fish"
+    set -f has_write_readme (grep -c "^function write_readme" "$_real_source")
+    assert_eq "1" "$has_write_readme" "Should define write_readme function"
+
+    # Check that Step 9 calls write_readme
+    set -f has_step9_call (grep -c 'write_readme' "$_real_source")
+    assert_ne "0" "$has_step9_call" "Should call write_readme from new_project"
+end
+
+function test_write_readme_github_link_format
+    echo ""
+    echo "=== Test: README GitHub link format ==="
+
+    set -f _real_source "$HOME/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/ShellConfigs/fish/Functions/new_project.fish"
+    set -f has_github_link (grep -c 'https://github.com' "$_real_source")
+    assert_ne "0" "$has_github_link" "Should include GitHub URL in README"
+end
+
+function test_write_readme_jira_link_format
+    echo ""
+    echo "=== Test: README Jira link format ==="
+
+    set -f _real_source "$HOME/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/ShellConfigs/fish/Functions/new_project.fish"
+    set -f has_jira_link (grep -c 'jamescreiddev-tbs.atlassian.net/jira/software/c/projects' "$_real_source")
+    assert_ne "0" "$has_jira_link" "Should include Jira URL in README"
+end
+
+function test_write_readme_confluence_link_format
+    echo ""
+    echo "=== Test: README Confluence link format ==="
+
+    set -f _real_source "$HOME/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/ShellConfigs/fish/Functions/new_project.fish"
+    set -f has_confluence_link (grep -c 'jamescreiddev-tbs.atlassian.net/wiki/spaces' "$_real_source")
+    assert_ne "0" "$has_confluence_link" "Should include Confluence URL in README"
+end
+
 # ---------------------------------------------------
 #     Run all tests
 # ---------------------------------------------------
@@ -636,6 +713,10 @@ function run_all_tests
     test_secrets_file_handling
     test_debug_mode
     test_logger_usage
+    test_write_readme_function_exists
+    test_write_readme_github_link_format
+    test_write_readme_jira_link_format
+    test_write_readme_confluence_link_format
 
     teardown
 

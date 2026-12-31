@@ -142,6 +142,47 @@ function cleanup
 end
 
 
+# ---------------------------------------------------------
+#    README Generation Helper
+# ---------------------------------------------------------
+
+function write_readme
+    # Generates a README.md for the new project with a Project Links section.
+    # Arguments: $1 = project_dir, $2 = project_name, $3 = gh_owner,
+    #            $4 = jira_key (optional), $5 = confluence_key (optional)
+    set -f _readme_dir $argv[1]
+    set -f _readme_name $argv[2]
+    set -f _gh_owner $argv[3]
+    set -f _jira_key $argv[4]
+    set -f _confluence_key $argv[5]
+
+    set -f _readme_url "https://github.com/$_gh_owner/$_readme_name"
+    set -f _jira_url ""
+    set -f _confluence_url ""
+
+    if test -n "$_jira_key"
+        set _jira_url "https://jamescreiddev-tbs.atlassian.net/jira/software/c/projects/$_jira_key"
+    end
+
+    if test -n "$_confluence_key"
+        set _confluence_url "https://jamescreiddev-tbs.atlassian.net/wiki/spaces/$_confluence_key"
+    end
+
+    set -f _readme_file "$_readme_dir/README.md"
+
+    # Write README.md
+    printf '%s\n' "# $_readme_name" "" "## Project Links" \
+        "- **GitHub Repository:** [$_readme_url]($_readme_url)" > "$_readme_file"
+    if test -n "$_jira_url"
+        printf '%s\n' "- **Jira Project:** [$_jira_url]($_jira_url)" >> "$_readme_file"
+    end
+    if test -n "$_confluence_url"
+        printf '%s\n' "- **Confluence Space:** [$_confluence_url]($_confluence_url)" >> "$_readme_file"
+    end
+
+    logger info "README.md written to $_readme_file."
+end
+
 # ---------------------------------------------------
 #     Main Function: new_project
 # ---------------------------------------------------
@@ -794,6 +835,14 @@ function new_project
     else
         logger warn "Failed to write metadata file."
     end
+    read -P "Press Enter to continue..." _break
+
+
+    # -----------------------------------------------------------
+    #     Step 9: Write README.md with Project Links
+    # -----------------------------------------------------------
+    logger info "Writing README.md with project links to $project_dir..."
+    write_readme "$project_dir" "$project_name" "$_gh_owner" "$_meta_jira_key" "$_meta_confluence_key"
     read -P "Press Enter to continue..." _break
 
     logger debug "DONE!"

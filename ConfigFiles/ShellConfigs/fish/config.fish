@@ -13,3 +13,5 @@ end
 #end
 
 starship init fish | source
+# Added by LM Studio CLI tool (lms)
+set -gx PATH $PATH /Users/jcreid/.lmstudio/bin
