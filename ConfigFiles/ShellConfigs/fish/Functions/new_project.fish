@@ -191,11 +191,11 @@ function new_project
     logger info "Starting new project creation..."
 
     # --- Configuration ---
-    set -f base_dir "$HOME/Documents/SW_DEV/Projects"
+    set -f base_dir "$PROJECTS_ROOT_DIR"
     logger debug "base_dir = $base_dir"
 
-    # Update this path to the exact location of your command_aliases.json
-    set -f alias_file "$base_dir/CustomSetups/ConfigFiles/ShellConfigs/Aliases/command_aliases.json"
+    # command_aliases.json lives inside the CustomSetups repo
+    set -f alias_file "$DEV_ROOT_DIR/ConfigFiles/ShellConfigs/Aliases/command_aliases.json"
 
     set -f SUCCESS 0
     set -f ERROR 1
@@ -271,32 +271,66 @@ function new_project
 
 
     # ---------------------------------------------------
-    #     Step 0.5: Configure acli from secrets file
+    #     Step 0.5: Load and validate secrets file
     # ---------------------------------------------------
     set -f secrets_file ~/.config/fish/Functions/.env.secrets
     if not test -f "$secrets_file"
         set -f secrets_file ~/.config/fish/functions/.env.secrets
     end
     if not test -f "$secrets_file"
-        set -f secrets_file ~/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/ShellConfigs/Functions/.env.secrets
+        set -f secrets_file "$DEV_ROOT_DIR/ConfigFiles/ShellConfigs/Functions/.env.secrets"
     end
 
     if test -f "$secrets_file"
         source "$secrets_file"
     end
 
-    set -f _jira_token ""
-    set -f _conf_token ""
-    if test -n "$ATLAS_JIRA_API_TOKEN"
-        set -f _jira_token "$ATLAS_JIRA_API_TOKEN"
+    # Validate all required secrets are set
+    set -f _missing_secrets 0
+    if test -z "$ATLAS_JIRA_API_TOKEN"
+        logger error "ATLAS_JIRA_API_TOKEN is not set in .env.secrets."
+        set -f _missing_secrets 1
     end
-    if test -n "$ATLAS_CONFLUENCE_API_TOKEN"
-        set -f _conf_token "$ATLAS_CONFLUENCE_API_TOKEN"
+    if test -z "$ATLAS_CONFLUENCE_API_TOKEN"
+        logger error "ATLAS_CONFLUENCE_API_TOKEN is not set in .env.secrets."
+        set -f _missing_secrets 1
     end
+    if test -z "$JIRA_SITE"
+        logger error "JIRA_SITE is not set in .env.secrets."
+        set -f _missing_secrets 1
+    end
+    if test -z "$JIRA_EMAIL"
+        logger error "JIRA_EMAIL is not set in .env.secrets."
+        set -f _missing_secrets 1
+    end
+    if test -z "$CONFLUENCE_SITE"
+        logger error "CONFLUENCE_SITE is not set in .env.secrets."
+        set -f _missing_secrets 1
+    end
+    if test -z "$DEV_ROOT_DIR"
+        logger error "DEV_ROOT_DIR is not set in .env.secrets."
+        set -f _missing_secrets 1
+    end
+    if test -z "$PROD_ROOT_DIR"
+        logger error "PROD_ROOT_DIR is not set in .env.secrets."
+        set -f _missing_secrets 1
+    end
+    if test -z "$PROJECTS_ROOT_DIR"
+        logger error "PROJECTS_ROOT_DIR is not set in .env.secrets."
+        set -f _missing_secrets 1
+    end
+
+    if test $_missing_secrets -eq 1
+        logger error "Please copy .env.secrets.template to .env.secrets and fill in all values."
+        return 1
+    end
+
+    set -f _jira_token "$ATLAS_JIRA_API_TOKEN"
+    set -f _conf_token "$ATLAS_CONFLUENCE_API_TOKEN"
 
     if test -n "$_jira_token"
         logger info "Configuring acli Jira auth from secrets file..."
-        echo "$_jira_token" | acli jira auth login --site "jamescreiddev-tbs.atlassian.net" --email "jamescreid.dev@gmail.com" --token
+        echo "$_jira_token" | acli jira auth login --site "$JIRA_SITE" --email "$JIRA_EMAIL" --token
         if acli jira auth status > /dev/null 2>&1
             logger info "Jira auth configured successfully."
         else
@@ -313,7 +347,7 @@ function new_project
 
     if test -n "$_conf_token"
         logger info "Configuring acli Confluence auth from secrets file..."
-        echo "$_conf_token" | acli confluence auth login --site "jamescreiddev-tbs.atlassian.net" --email "jamescreid.dev@gmail.com" --token
+        echo "$_conf_token" | acli confluence auth login --site "$CONFLUENCE_SITE" --email "$JIRA_EMAIL" --token
         if acli confluence auth status > /dev/null 2>&1
             logger info "Confluence auth configured successfully."
         else
@@ -564,7 +598,7 @@ function new_project
     cp "$alias_file" "$backup_file"
 
     set -f tmp_json (mktemp)
-    set -f target_cmd "cd ~/Documents/SW_DEV/Projects/$project_name"
+    set -f target_cmd "cd $PROJECTS_ROOT_DIR/$project_name"
 
     # Insert right after "_comment_projects" (or at the end if missing) and register live abbr
     jq --arg k "$shortcut_name" --arg v "$target_cmd" '
