@@ -1,0 +1,58 @@
+name: Deploy to Local Workstation
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:  # Also allow manual trigger
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to Local Workstation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Display deployment info
+        run: |
+          echo "Deploying to: ${{ secrets.REMOTE_USER }}@${{ secrets.HOST }}:${{ secrets.REMOTE_PATH }}"
+          echo "Commit: ${{ github.sha }}"
+          echo "Branch: ${{ github.ref_name }}"
+          echo "Actor: ${{ github.actor }}"
+
+      - name: Set up SSH deploy key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_DEPLOY_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+      - name: Add remote host to known_hosts
+        run: |
+          ssh-keyscan -p ${{ secrets.SSH_PORT || 22 }} ${{ secrets.HOST }} >> ~/.ssh/known_hosts
+
+      - name: Create remote directory
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+            -p ${{ secrets.SSH_PORT || 22 }} \
+            ${{ secrets.REMOTE_USER }}@${{ secrets.HOST }} \
+            "mkdir -p ${{ secrets.REMOTE_PATH }}"
+
+      - name: Deploy to local workstation
+        run: |
+          echo "Starting deployment..."
+          rsync -avz --delete --compress \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no -p ${{ secrets.SSH_PORT || 22 }}" \
+            --exclude '.git/' \
+            --exclude '.github/' \
+            --exclude '.idea/' \
+            --exclude '.DS_Store' \
+            --exclude '.gitignore' \
+            ./ \
+            "${{ secrets.REMOTE_USER }}@${{ secrets.HOST }}:${{ secrets.REMOTE_PATH }}/"
+          echo "Deployment complete."
