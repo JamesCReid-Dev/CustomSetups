@@ -184,10 +184,89 @@ function write_readme
 end
 
 # ---------------------------------------------------
+#     Secrets Loader & Validator
+# ---------------------------------------------------
+# Sources .env.secrets and verifies every value this script depends on is
+# actually present. Returns 1 and lists everything that is missing so the
+# caller can abort before any processing starts.
+function load_secrets
+    set -f _secrets_candidates \
+        "$HOME/.config/fish/Functions/.env.secrets" \
+        "$HOME/.config/fish/functions/.env.secrets"
+
+    # Also look in the CustomSetups repo, which is where the template lives.
+    set -f _script_dir (dirname (status --current-filename))
+    set _secrets_candidates $_secrets_candidates "$_script_dir/../.env.secrets"
+    set _secrets_candidates $_secrets_candidates "$_script_dir/.env.secrets"
+
+    for _candidate in $_secrets_candidates
+        if test -f "$_candidate"
+            source "$_candidate"
+            set -f secrets_file "$_candidate"
+            break
+        end
+    end
+
+    if test -z "$secrets_file"
+        logger error "No .env.secrets file found in any expected location."
+        logger info "Copy the template and fill in your values:"
+        logger info "  cp $_script_dir/../.env.secrets.template \$HOME/.config/fish/Functions/.env.secrets"
+        return 1
+    end
+
+    logger debug "Loading secrets from $secrets_file"
+
+    set -f _secrets_missing 0
+
+    # Required API key (shared by Jira and Confluence)
+    for _var in ATLASSIAN_API_KEY
+        if test -z (eval echo \$$_var)
+            logger error "Missing required API key: $_var"
+            set -f _secrets_missing 1
+        end
+    end
+
+    # Required Atlassian site and email
+    for _var in JIRA_SITE CONFLUENCE_SITE JIRA_EMAIL
+        if test -z (eval echo \$$_var)
+            logger error "Missing required Atlassian setting: $_var"
+            set -f _secrets_missing 1
+        end
+    end
+
+    # Required project root directories
+    for _var in PROD_ROOT_DIR DEV_ROOT_DIR PROJECTS_ROOT_DIR
+        if test -z (eval echo \$$_var)
+            logger error "Missing required project setting: $_var"
+            set -f _secrets_missing 1
+        end
+    end
+
+    if test $_secrets_missing -eq 1
+        logger error "Some required secrets are missing in $secrets_file"
+        return 1
+    end
+
+    # Leave validation noise behind
+    logger debug "All secrets loaded from $secrets_file"
+    return 0
+end
+
+# ---------------------------------------------------
 #     Main Function: new_project
 # ---------------------------------------------------
 function new_project
     clear
+
+    # ---------------------------------------------------
+    #     Step 0: Load and validate secrets
+    # ---------------------------------------------------
+    # Runs before anything else: the configuration and pre-flight checks below
+    # all read values that come from .env.secrets.
+    if not load_secrets
+        return 1
+    end
+
     logger info "Starting new project creation..."
 
     # --- Configuration ---
@@ -269,68 +348,12 @@ function new_project
     # Replace $argv with cleaned args so project/shortcut/visibility/parsing works correctly
     set argv $_filtered_argv
 
+    # One API key covers both Jira and Confluence.
+    set -f _atlassian_key "$ATLASSIAN_API_KEY"
 
-    # ---------------------------------------------------
-    #     Step 0.5: Load and validate secrets file
-    # ---------------------------------------------------
-    set -f secrets_file ~/.config/fish/Functions/.env.secrets
-    if not test -f "$secrets_file"
-        set -f secrets_file ~/.config/fish/functions/.env.secrets
-    end
-    if not test -f "$secrets_file"
-        set -f secrets_file "$DEV_ROOT_DIR/ConfigFiles/ShellConfigs/Functions/.env.secrets"
-    end
-
-    if test -f "$secrets_file"
-        source "$secrets_file"
-    end
-
-    # Validate all required secrets are set
-    set -f _missing_secrets 0
-    if test -z "$ATLAS_JIRA_API_TOKEN"
-        logger error "ATLAS_JIRA_API_TOKEN is not set in .env.secrets."
-        set -f _missing_secrets 1
-    end
-    if test -z "$ATLAS_CONFLUENCE_API_TOKEN"
-        logger error "ATLAS_CONFLUENCE_API_TOKEN is not set in .env.secrets."
-        set -f _missing_secrets 1
-    end
-    if test -z "$JIRA_SITE"
-        logger error "JIRA_SITE is not set in .env.secrets."
-        set -f _missing_secrets 1
-    end
-    if test -z "$JIRA_EMAIL"
-        logger error "JIRA_EMAIL is not set in .env.secrets."
-        set -f _missing_secrets 1
-    end
-    if test -z "$CONFLUENCE_SITE"
-        logger error "CONFLUENCE_SITE is not set in .env.secrets."
-        set -f _missing_secrets 1
-    end
-    if test -z "$DEV_ROOT_DIR"
-        logger error "DEV_ROOT_DIR is not set in .env.secrets."
-        set -f _missing_secrets 1
-    end
-    if test -z "$PROD_ROOT_DIR"
-        logger error "PROD_ROOT_DIR is not set in .env.secrets."
-        set -f _missing_secrets 1
-    end
-    if test -z "$PROJECTS_ROOT_DIR"
-        logger error "PROJECTS_ROOT_DIR is not set in .env.secrets."
-        set -f _missing_secrets 1
-    end
-
-    if test $_missing_secrets -eq 1
-        logger error "Please copy .env.secrets.template to .env.secrets and fill in all values."
-        return 1
-    end
-
-    set -f _jira_token "$ATLAS_JIRA_API_TOKEN"
-    set -f _conf_token "$ATLAS_CONFLUENCE_API_TOKEN"
-
-    if test -n "$_jira_token"
+    if test -n "$_atlassian_key"
         logger info "Configuring acli Jira auth from secrets file..."
-        echo "$_jira_token" | acli jira auth login --site "$JIRA_SITE" --email "$JIRA_EMAIL" --token
+        echo "$_atlassian_key" | acli jira auth login --site "$JIRA_SITE" --email "$JIRA_EMAIL" --token
         if acli jira auth status > /dev/null 2>&1
             logger info "Jira auth configured successfully."
         else
@@ -338,16 +361,9 @@ function new_project
             logger error "Run 'acli jira auth login' manually to diagnose."
             return 1
         end
-    else
-        logger error "Missing ATLAS_JIRA_API_TOKEN in .env.secrets — acli auth cannot be configured."
-        logger error "Create an API token at https://id.atlassian.com/manage-profile/security/api-tokens"
-        logger error "Add it to ~/.config/fish/Functions/.env.secrets as: ATLAS_JIRA_API_TOKEN=your_token_here"
-        return 1
-    end
 
-    if test -n "$_conf_token"
         logger info "Configuring acli Confluence auth from secrets file..."
-        echo "$_conf_token" | acli confluence auth login --site "$CONFLUENCE_SITE" --email "$JIRA_EMAIL" --token
+        echo "$_atlassian_key" | acli confluence auth login --site "$CONFLUENCE_SITE" --email "$JIRA_EMAIL" --token
         if acli confluence auth status > /dev/null 2>&1
             logger info "Confluence auth configured successfully."
         else
@@ -356,9 +372,9 @@ function new_project
             return 1
         end
     else
-        logger error "Missing ATLAS_CONFLUENCE_API_TOKEN in .env.secrets — Confluence auth cannot be configured."
+        logger error "Missing ATLASSIAN_API_KEY in .env.secrets — acli auth cannot be configured."
         logger error "Create an API token at https://id.atlassian.com/manage-profile/security/api-tokens"
-        logger error "Add it to ~/.config/fish/Functions/.env.secrets as: ATLAS_CONFLUENCE_API_TOKEN=your_token_here"
+        logger error "Add it to ~/.config/fish/Functions/.env.secrets as: ATLASSIAN_API_KEY=your_token_here"
         return 1
     end
 

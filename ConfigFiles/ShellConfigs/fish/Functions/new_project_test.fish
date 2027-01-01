@@ -265,8 +265,8 @@ function test_secrets_file_handling
     set -f has_secrets (grep -c 'secrets_file' "$_test_functions_dir/new_project.fish")
     assert_ne "0" "$has_secrets" "Should handle secrets file"
 
-    set -f has_env_check (grep -c 'ATLAS_JIRA_API_TOKEN' "$_test_functions_dir/new_project.fish")
-    assert_ne "0" "$has_env_check" "Should check for Jira API token"
+    set -f has_env_check (grep -c 'ATLASSIAN_API_KEY' "$_test_functions_dir/new_project.fish")
+    assert_ne "0" "$has_env_check" "Should check for Atlassian API key"
 end
 
 function test_debug_mode
