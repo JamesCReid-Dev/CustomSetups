@@ -1,7 +1,7 @@
 # load aliases using helper script
-if test -f ~/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/ShellConfigs/fish/Aliases/fish_alias_helper.fish
+if test -f ~/SW_PROD/CustomSetups/ConfigFiles/ShellConfigs/fish/Aliases/fish_alias_helper.fish
     logger info "Loading aliases..."
-    source ~/Documents/SW_DEV/Projects/CustomSetups/ConfigFiles/ShellConfigs/fish/Aliases/fish_alias_helper.fish
+    source ~/SW_PROD/CustomSetups/ConfigFiles/ShellConfigs/fish/Aliases/fish_alias_helper.fish
 end
 
 # At the bottom of ~/.config/fish/config.fish:
